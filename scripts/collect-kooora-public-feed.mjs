@@ -1,8 +1,9 @@
-import { mkdir, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fetchHtml, koooraTodayUrl, parseKoooraMatches, enrichKoooraRowsWithScheduleChannels } from '../secure-streaming/scripts/sync-matches-from-source.js';
 import { publicMetadataRow } from '../site-data/public-snapshot.mjs';
+import { sourceMatchState } from '../shared/match-lifecycle.mjs';
 
 function moroccoDateKey(offsetDays = 0, now = new Date()) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
@@ -18,14 +19,34 @@ export async function writeKoooraSnapshot(rows, {
 } = {}) {
   const matches = rows.map(publicMetadataRow).filter(row => row.source === 'kooora' && row.active);
   if (!matches.length) throw new Error('Kooora returned no active matches; the previous published feed is preserved.');
+  const at = now(), today = moroccoDateKey(0, new Date(at)), tomorrow = moroccoDateKey(1, new Date(at));
+  let retained = 0;
+  try {
+    const bytes = await readFile(outputPath);
+    const previous = bytes.length <= 4 * 1024 * 1024 ? JSON.parse(bytes.toString('utf8')) : null;
+    const age = at - Date.parse(previous?.generatedAt || '');
+    if (previous?.version === 1 && Array.isArray(previous.matches) && previous.matches.length <= 5000 && age >= 0 && age <= 48 * 3600000) {
+      const seen = new Set(matches.map(row => row.match_id));
+      for (const input of previous.matches) {
+        const kickoff = Date.parse(input.kickoff_time);
+        if (!Number.isFinite(kickoff) || seen.has(input.match_id)) continue;
+        const date = moroccoDateKey(0, new Date(kickoff));
+        const crossingMidnight = sourceMatchState(input.payload) === 'live' && at - kickoff >= 0 && at - kickoff < 4 * 3600000;
+        if (date !== today && date !== tomorrow && !crossingMidnight) continue;
+        const row = publicMetadataRow(input);
+        if (row.source !== 'kooora' || !row.active) continue;
+        matches.push(row); seen.add(row.match_id); retained++;
+      }
+    }
+  } catch (error) { if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error; }
   if (matches.length > 5000) throw new Error('Kooora feed exceeds the match limit.');
-  const body = JSON.stringify({ version: 1, generatedAt: new Date(now()).toISOString(), matches });
+  const body = JSON.stringify({ version: 1, generatedAt: new Date(at).toISOString(), matches });
   if (Buffer.byteLength(body) > 4 * 1024 * 1024) throw new Error('Kooora feed exceeds the public snapshot size limit.');
   await mkdir(dirname(outputPath), { recursive: true });
   const temporary = `${outputPath}.${process.pid}.tmp`;
   await writeFile(temporary, body, { mode: 0o644 });
   await rename(temporary, outputPath);
-  return { count: matches.length, outputPath };
+  return { count: matches.length, retained, outputPath };
 }
 
 export async function collectKoooraPublicFeed({
@@ -35,7 +56,7 @@ export async function collectKoooraPublicFeed({
   write = writeKoooraSnapshot,
   now = new Date()
 } = {}) {
-  const dates = [moroccoDateKey(0, now), moroccoDateKey(1, now)];
+  const dates = [-1, 0, 1].map(offset => moroccoDateKey(offset, now));
   const rows = [];
   for (const date of dates) {
     const html = await fetch(koooraTodayUrl(date));
@@ -44,7 +65,7 @@ export async function collectKoooraPublicFeed({
   if (!rows.length) throw new Error('Kooora returned no matches for today or tomorrow.');
   await enrich(rows);
   const result = await write(rows);
-  console.log(JSON.stringify({ event: 'kooora_public_feed_written', dates, matches: result.count }));
+  console.log(JSON.stringify({ event: 'kooora_public_feed_written', dates, matches: result.count, retained: result.retained || 0 }));
   return result;
 }
 

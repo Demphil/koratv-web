@@ -15,7 +15,7 @@ const row = {
   providerToken: 'never-public'
 };
 
-test('collector reads today and tomorrow, enriches channels, then writes one public snapshot', async () => {
+test('collector reads yesterday, today and tomorrow so a live match can cross midnight', async () => {
   const calls = [];
   const result = await collectKoooraPublicFeed({
     now: new Date('2026-11-16T12:00:00Z'),
@@ -28,8 +28,26 @@ test('collector reads today and tomorrow, enriches channels, then writes one pub
     write: async rows => ({ count: rows.length })
   });
 
-  assert.equal(calls.length, 2);
-  assert.equal(result.count, 2);
+  assert.equal(calls.length, 3);
+  assert.equal(result.count, 3);
+});
+
+test('a partial day response preserves missing current-day cards while fresh results replace old ones', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'kooora-pages-feed-'));
+  const outputPath = join(directory, 'matches.json'), at = Date.parse('2026-11-16T21:00:00Z');
+  try {
+    const live = { ...structuredClone(row), updated_at: new Date(at - 600000).toISOString() };
+    const ended = { ...structuredClone(row), id: 'kooora-2', match_id: 'kooora-2', payload: { status: 'RESULT', score: '2 - 0' } };
+    const future = { ...structuredClone(row), id: 'kooora-3', match_id: 'kooora-3', kickoff_time: '2026-11-17T20:00:00Z', payload: { status: 'FIXTURE' } };
+    await writeKoooraSnapshot([live, ended, future], { outputPath, now: () => at - 60000 });
+    const updated = { ...live, payload: { ...live.payload, status: 'RESULT', isLive: false, isFinished: true, score: '3 - 1' } };
+    const result = await writeKoooraSnapshot([updated], { outputPath, now: () => at });
+    const data = JSON.parse(await readFile(outputPath, 'utf8'));
+    assert.equal(data.matches.length, 3); assert.equal(result.retained, 2);
+    assert.equal(data.matches.find(item => item.match_id === live.match_id).payload.status, 'RESULT');
+    assert.equal(data.matches.filter(item => item.match_id === live.match_id).length, 1);
+    assert.doesNotMatch(JSON.stringify(data), /never-public|providerUrl/);
+  } finally { assert.ok(directory.startsWith(join(tmpdir(), 'kooora-pages-feed-'))); await rm(directory, { recursive: true, force: true }); }
 });
 
 test('snapshot allowlist omits provider credentials and refuses to replace good data with an empty feed', async () => {

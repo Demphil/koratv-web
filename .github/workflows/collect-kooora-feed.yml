@@ -2,7 +2,7 @@ name: Collect public Kooora match feed
 
 on:
   schedule:
-    - cron: "7,22,37,52 * * * *"
+    - cron: "2,12,22,32,42,52 * * * *"
   workflow_dispatch:
 
 concurrency:
@@ -23,6 +23,11 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm ci --ignore-scripts --no-audit --fund=false
+      - name: Preserve the previous sanitized schedule for partial-source recovery
+        run: |
+          mkdir -p site-data/generated
+          git fetch --depth=1 origin public-match-feed
+          git show FETCH_HEAD:site-metadata/matches.json > site-data/generated/matches.json
       - name: Test and collect today's and tomorrow's Kooora matches
         run: |
           node --test scripts/collect-kooora-public-feed.test.mjs
