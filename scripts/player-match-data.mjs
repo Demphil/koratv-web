@@ -8,6 +8,7 @@ import { publicMatchId } from '../shared/public-match-id.mjs';
 import { sameFixture, teamIdentity } from '../shared/match-broadcasts.mjs';
 import { sourceMatchState } from '../shared/match-lifecycle.mjs';
 import { createAppCacheClient } from './player-app-cache.mjs';
+import { readAdNetworkHealth } from './player-ad-health.mjs';
 
 const MINUTE = 60000;
 const aliases = new Map([
@@ -93,7 +94,7 @@ export function mergeFixture(base, entry, now) {
     ...base, dataSource: 'api-football', sourceFixtureId: f.fixture.id,
     homeTeamId: home.id, awayTeamId: away.id, homeTeamEnglish: text(home.name), awayTeamEnglish: text(away.name),
     homeLogo: safeImage(home.logo) || base.homeLogo, awayLogo: safeImage(away.logo) || base.awayLogo,
-    ...(fresh && !regresses && !sharedCache ? { playbackState: state, liveMinute: number(f.fixture.status?.elapsed),
+    ...(fresh && !regresses ? { playbackState: state, liveMinute: number(f.fixture.status?.elapsed),
       liveExtraMinute: number(f.fixture.status?.extra) || 0,
       score: number(scoreHome) != null && number(scoreAway) != null ? `${scoreHome} - ${scoreAway}` : 'VS' } : {}),
     referee: text(f.fixture.referee), venue: text(f.fixture.venue?.name), venueCity: text(f.fixture.venue?.city),
@@ -201,6 +202,7 @@ async function main() {
   const selection = validateBroadcastSelection(await response.json());
   const result = await refreshMatchData({ snapshot: await readJson(env.PLAYER_MATCH_SCHEDULE || '/var/lib/koratv-public/matches.json'),
     state, client, selectedIds: selection.matches });
+  result.publicData.supportNetwork = await readAdNetworkHealth();
   await atomicJson(join(directory, 'state.json'), result.state, 0o600);
   await atomicJson(env.PLAYER_MATCH_OUTPUT || '/var/lib/koratv-public/match-details.json', result.publicData, 0o644);
   console.log(JSON.stringify({ event: 'player_match_data_refreshed', ...result.diagnostics, quota: client?.quota() || null }));

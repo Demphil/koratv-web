@@ -19,6 +19,22 @@ const fixture = { fixture: { id: 1234, date: row.kickoff_time, status: { short: 
 };
 const snapshot = (time = now, rows = [row]) => ({ version: 1, generatedAt: new Date(time).toISOString(), matches: rows });
 
+test('current selected clubs join their exact bilingual API-Football identities', () => {
+  for (const [home, away, apiHome, apiAway] of [
+    ['ريال مدريد', 'ديبورتيفو ألافيس', 'Real Madrid', 'Alaves'],
+    ['إنتر', 'جنوى', 'Inter', 'Genoa'],
+    ['باريس سان جيرمان', 'لوريان', 'Paris Saint Germain', 'Lorient'],
+    ['الجيش الملكي', 'مارتيزبورج يونايتد', 'FAR Rabat', 'Durban City'],
+    ['نهضة بركان', 'كولومب', 'Renaissance Berkane', 'Colombe'],
+    ['إلتشي', 'أتلتيكو مدريد', 'Elche', 'Atletico Madrid'],
+    ['شتوتجارت', 'آينتراخت فرانكفورت', 'VfB Stuttgart', 'Eintracht Frankfurt'],
+  ]) {
+    const selected = { ...row, home_team: home, away_team: away };
+    const api = { ...fixture, teams: { home: { ...fixture.teams.home, name: apiHome }, away: { ...fixture.teams.away, name: apiAway } } };
+    assert.equal(resolveFixture(selected, [api])?.fixture.fixture.id, fixture.fixture.id, `${home} / ${away}`);
+  }
+});
+
 test('missing API key still exposes both real schedule logos without inventing detailed statistics', async () => {
   const result = await refreshMatchData({ snapshot: snapshot(), now });
   const match = result.publicData.matches[publicMatchId(row.match_id)];
