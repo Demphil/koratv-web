@@ -194,6 +194,7 @@ function renderMatch(match) {
   const isSoon = diffMins > 0 && diffMins <= 60; 
   const hasKnownSource = match.sourceAvailable === true || Boolean(match.channelName);
   const canOpenSecurePlayer = match.selectedForBroadcast === true && (isLive || isPaused) && !isEnded && (match.scheduleOnly !== true || selectedWindow);
+  const canOpenInformation = match.selectedForBroadcast !== true;
   const disabledReason = isEnded
     ? 'ended'
     : match.scheduleOnly === true && !selectedWindow
@@ -207,8 +208,9 @@ function renderMatch(match) {
         : 'source_unavailable';
   const linkAttributes = canOpenSecurePlayer
     ? `href="${watchUrl}" target="_blank" rel="noopener noreferrer" data-secure-match-id="${encodeURIComponent(stableId)}"`
+    : canOpenInformation ? `href="${watchUrl}${watchUrl.includes('?') ? '&amp;' : '?'}view=details" target="_blank" rel="noopener noreferrer" data-information-match-id="${encodeURIComponent(stableId)}"`
     : `href="#wait-modal" data-disabled-reason="${disabledReason}"`;
-  const linkClass = canOpenSecurePlayer ? 'clickable' : 'not-clickable';
+  const linkClass = canOpenSecurePlayer || canOpenInformation ? 'clickable' : 'not-clickable';
 
   let timeText = match.time;
   
@@ -267,6 +269,7 @@ function renderMatch(match) {
         </div>
         ${renderLiveData(match, matchDate, isLive)}
         ${canOpenSecurePlayer && match.selectedForBroadcast ? '<span class="match-watch-action"><i class="fas fa-play" aria-hidden="true"></i> مشاهدة</span>' : ''}
+        ${canOpenInformation ? '<span class="match-info-action">تفاصيل المباراة</span>' : ''}
       </article>
     </a>
   `;

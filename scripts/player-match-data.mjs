@@ -9,6 +9,7 @@ import { sameFixture, teamIdentity } from '../shared/match-broadcasts.mjs';
 import { sourceMatchState } from '../shared/match-lifecycle.mjs';
 import { createAppCacheClient } from './player-app-cache.mjs';
 import { readAdNetworkHealth } from './player-ad-health.mjs';
+import { readInformationDemand } from './player-information-demand.mjs';
 
 const MINUTE = 60000;
 const aliases = new Map([
@@ -113,20 +114,22 @@ export function mergeFixture(base, entry, now) {
   };
 }
 
-export async function refreshMatchData({ snapshot, state = {}, client = null, now = Date.now(), selectedIds = SELECTED_BROADCAST_IDS }) {
+export async function refreshMatchData({ snapshot, state = {}, client = null, now = Date.now(), selectedIds = SELECTED_BROADCAST_IDS, detailIds = selectedIds }) {
   const generatedAt = Date.parse(snapshot?.generatedAt);
   if (snapshot?.version !== 1 || !Array.isArray(snapshot.matches) || snapshot.matches.length > 5000
     || !Number.isFinite(generatedAt) || generatedAt > now + 5 * MINUTE || now - generatedAt > 48 * 60 * MINUTE) {
     throw new Error('Invalid or expired local schedule');
   }
   const selected = new Set(selectedIds);
+  const requestedDetails = new Set(detailIds);
+  const priority = new Map(detailIds.map((id, index) => [id, index]));
   const currentRows = snapshot.matches.filter(row => row.source === 'kooora' && selected.has(row.match_id)
     && row.home_team && row.away_team && Number.isFinite(Date.parse(row.kickoff_time)));
   state = { entries: state.entries || {}, discovery: state.discovery || {}, failures: state.failures || {}, selectedRows: state.selectedRows || {} };
   for (const row of currentRows) state.selectedRows[row.match_id] = { ...row, scheduleSnapshotAt: snapshot.generatedAt };
   state.selectedRows = Object.fromEntries(Object.entries(state.selectedRows).filter(([id, row]) => selected.has(id)
     && Number.isFinite(Date.parse(row.kickoff_time)) && Math.abs(now - Date.parse(row.kickoff_time)) <= 48 * 60 * MINUTE));
-  const rows = Object.values(state.selectedRows);
+  const rows = Object.values(state.selectedRows).sort((a, b) => (priority.get(a.match_id) ?? Infinity) - (priority.get(b.match_id) ?? Infinity));
   const output = {}, diagnostics = { selected: rows.length, apiConfigured: Boolean(client), matched: 0, errors: 0 };
   for (const row of rows) {
     const id = row.match_id, kickoff = Date.parse(row.kickoff_time), day = new Date(kickoff).toISOString().slice(0, 10);
@@ -140,11 +143,12 @@ export async function refreshMatchData({ snapshot, state = {}, client = null, no
       && now - entry.checkedAt >= 30 * MINUTE;
     const missingSharedDetails = client?.mode === 'app-shared-details' && entry && !entry.final
       && ['lineups', 'statistics', 'events'].some(field => !entry.fixture[field]?.length);
-    const wantsDetails = incompleteFinal || missingSharedDetails || now >= kickoff - 30 * MINUTE && (!entry?.final || !entry?.detailed)
-      && (!entry?.detailed || now >= kickoff && now - entry.checkedAt >= 10 * MINUTE);
-    if (client && (shared || now - contextAt <= 30 * MINUTE) && inWindow && failureExpired && (!entry || wantsDetails)) {
+    const wantsDetails = requestedDetails.has(id) && (incompleteFinal || missingSharedDetails || now >= kickoff - 30 * MINUTE && (!entry?.final || !entry?.detailed)
+      && (!entry?.detailed || now >= kickoff && now - entry.checkedAt >= 10 * MINUTE));
+    const needsSummary = !entry || shared && !entry.final && now - entry.checkedAt >= 10 * MINUTE;
+    if (client && (shared || now - contextAt <= 30 * MINUTE) && inWindow && failureExpired && (needsSummary || wantsDetails)) {
       try {
-        let found = entry && { fixture: entry.fixture, reverse: entry.reverse };
+        let found = !needsSummary && entry && { fixture: entry.fixture, reverse: entry.reverse };
         if (!found) {
           let discovery = state.discovery[day];
           const discoveryTtl = shared ? 10 * MINUTE : 6 * 60 * MINUTE;
@@ -161,7 +165,10 @@ export async function refreshMatchData({ snapshot, state = {}, client = null, no
           found = verified;
         }
         if (found) {
-          entry = state.entries[id] = { ...found, checkedAt: now, detailed: wantsDetails, sourceMode: client.mode || 'direct',
+          if (!wantsDetails && entry?.detailed && entry.fixture?.fixture?.id === found.fixture.fixture.id) {
+            for (const field of ['lineups', 'statistics', 'events']) if (!found.fixture[field]?.length && entry.fixture[field]?.length) found.fixture[field] = entry.fixture[field];
+          }
+          entry = state.entries[id] = { ...found, checkedAt: now, detailed: wantsDetails || Boolean(entry?.detailed), sourceMode: client.mode || 'direct',
             final: wantsDetails && sourceMatchState({ status: found.fixture.fixture.status?.short }) === 'ended' };
         }
       } catch {
@@ -206,8 +213,12 @@ async function main() {
   const response = await fetch('http://127.0.0.1:8795/api/broadcast-control?view=selection', { signal: AbortSignal.timeout(3000) });
   if (!response.ok) throw Error('Selection unavailable');
   const selection = validateBroadcastSelection(await response.json());
-  const result = await refreshMatchData({ snapshot: await readJson(env.PLAYER_MATCH_SCHEDULE || '/var/lib/koratv-public/matches.json'),
-    state, client, selectedIds: selection.matches });
+  const schedule = await readJson(env.PLAYER_MATCH_SCHEDULE || '/var/lib/koratv-public/matches.json');
+  let informationDemand = [];
+  try { informationDemand = await readInformationDemand('/var/lib/koratv-admin/match-information-demand.json'); } catch {}
+  const detailIds = [...new Set([...selection.matches, ...informationDemand.map(row => row.id)])];
+  const selectedIds = [...new Set([...selection.matches, ...schedule.matches.filter(row => row.source === 'kooora').map(row => row.match_id || row.id)])];
+  const result = await refreshMatchData({ snapshot: schedule, state, client, selectedIds, detailIds });
   result.publicData.supportNetwork = await readAdNetworkHealth();
   await atomicJson(join(directory, 'state.json'), result.state, 0o600);
   await atomicJson(env.PLAYER_MATCH_OUTPUT || '/var/lib/koratv-public/match-details.json', result.publicData, 0o644);

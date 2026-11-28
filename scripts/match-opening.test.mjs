@@ -59,7 +59,8 @@ test('the rendered card links to the player before kickoff, not to the wait dial
   assert.doesNotMatch(renderAt(29), /href="#wait-modal"/);
   assert.match(renderAt(31), /href="#wait-modal"/);
   const stale = render({ ...match, selectedForBroadcast: false, scheduleOnly: true, status: 'LIVE', scheduledAt: new Date(Date.now() - 60000).toISOString() });
-  assert.match(stale, /data-disabled-reason="status_pending"/);
+  assert.match(stale, /view=details|data-information-match-id=/);
+  assert.doesNotMatch(stale, /href="#wait-modal"/);
   assert.doesNotMatch(stale, /data-secure-match-id=/);
   const selected = render({ ...match, selectedForBroadcast: true, scheduleOnly: true,
     scheduledAt: new Date(Date.now() + 29 * 60000).toISOString() });
@@ -74,6 +75,7 @@ test('the rendered card links to the player before kickoff, not to the wait dial
   const unselected = render({ ...match, selectedForBroadcast: false, status: 'LIVE',
     scheduledAt: new Date(Date.now() - 60000).toISOString() });
   assert.doesNotMatch(unselected, /data-secure-match-id=|match-watch-action/);
-  assert.match(unselected, /data-disabled-reason="not_selected"/);
+  assert.match(unselected, /view=details/);
+  assert.doesNotMatch(unselected, /href="#wait-modal"/);
   assert.match(source.slice(source.indexOf('function matchRenderSignature('), source.indexOf('function createMatchElement(')), /match\.selectedForBroadcast === true/);
 });

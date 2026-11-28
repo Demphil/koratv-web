@@ -19,6 +19,16 @@ const fixture = { fixture: { id: 1234, date: row.kickoff_time, status: { short: 
 };
 const snapshot = (time = now, rows = [row]) => ({ version: 1, generatedAt: new Date(time).toISOString(), matches: rows });
 
+test('unselected information pages reuse the shared API summary without requesting detailed bundles', async () => {
+  const calls = [], client = { mode: 'app-shared-details', request: async (_path, params) => { calls.push(params); return [fixture]; } };
+  const first = await refreshMatchData({ snapshot: snapshot(), now, selectedIds: [row.match_id], detailIds: [], client });
+  assert.equal(first.publicData.matches[publicMatchId(row.match_id)].dataSource, 'api-football');
+  assert.equal(calls.length, 1); assert.equal(calls[0].id, undefined);
+  const second = await refreshMatchData({ snapshot: snapshot(), now: now + 60000, state: first.state, selectedIds: [row.match_id], detailIds: [row.match_id], client });
+  assert.equal(calls.length, 2); assert.equal(calls[1].id, fixture.fixture.id);
+  assert.ok(second.publicData.matches[publicMatchId(row.match_id)].lineups.length);
+});
+
 test('all operator-selected match contexts survive beyond twenty without any provider requests', async () => {
   const rows = Array.from({ length: 25 }, (_, index) => ({ ...row, match_id: `${row.match_id}_${index}` }));
   const result = await refreshMatchData({ snapshot: snapshot(now, rows), now, selectedIds: rows.map(row => row.match_id) });

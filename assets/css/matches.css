@@ -975,7 +975,7 @@ html.crawler-view .match-card-link {
     font-size: 12px;
   }
 }
-.match-watch-action {
+.match-watch-action, .match-info-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
