@@ -8,7 +8,7 @@ that static JSON. A visitor cannot cause an API-Football request by opening or
 refreshing a page. There is no additional always-running Node server or browser.
 
 Only IDs in `shared/broadcast-selection.mjs` are enriched, with a maximum of 20.
-The current selection contains four matches. The Kooora schedule remains the source
+The selection is controlled by the existing operator console. The Kooora schedule remains the source
 of the website schedule and the immediate fallback for names, logos and results.
 
 ## Request budget
@@ -21,13 +21,25 @@ its encrypted original and DPAPI file were not modified or fully restored.
 
 The application has central Forecast reservations, so the saved provider key is
 NOT copied to AWS or used through an independent local quota counter. AWS uses
-only the application's existing public `sports` resource `liveFixtures`, a read-only
-cache path. This mode cannot call provider endpoints, bypass the shared authority
-or spend additional API-Football requests. The direct key is empty in AWS settings.
+the application's existing public `sports` API. Fixture discovery uses the read-only
+`liveFixtures` cache. Missing details use `lineups`, `stats` and `events` for an exact
+verified fixture ID, through the application's existing cache and quota authority.
+The direct provider key remains empty in AWS settings. A detail miss can cause a
+centrally authorized provider refresh; zero provider usage is not claimed.
 
-Cache discovery is reused for ten minutes. Missing detail fields may appear when
-the application collector fills its own cache; this integration does not force a
-refresh. Incomplete final records can be reread at most every thirty minutes within
+Cache discovery is reused for ten minutes. Detail HTTP attempts are capped at 24
+per UTC day for the whole worker, including failures, persisted before HTTP and
+not reset by a worker restart. Configuration cannot raise that cap. These are app
+HTTP attempts, not a measurement of provider spend: the central application may
+serve its cache or authorize a provider refresh according to its own reservations.
+Details are fetched only from 30 minutes before kickoff to three hours after it,
+and not for ended fixtures. A nonempty lineup is retained for six hours; statistics
+and events are reused for at least fifteen minutes. Empty/failed responses retain
+previous valid data and back off fifteen minutes. HTTP 403/429 blocks all detail
+refreshes for fifteen minutes. Each request is bounded to eight seconds, with at
+most 25 seconds of detail work per short-lived worker run. Missing details on an
+already mapped summary are enriched immediately, not after another score interval.
+Incomplete final records can be reread at most every thirty minutes within
 the application's six-hour live/final cache window. Recently selected contexts are
 retained for 48 hours across midnight schedule rotation, with their original
 schedule timestamp preserved. Unknown fields are not fabricated.
@@ -75,8 +87,8 @@ Details are joined only when both teams, kickoff and match category agree. Ambig
 or missing matches are not guessed. In particular, Paris FC is not PSG. Reversed
 provider orientation is corrected for scores, logos, statistics and events.
 
-The existing detail and lineup tabs are reused. Source and update time are shown;
-missing statistics remain missing, not zero. Cached data is identified as cached.
+The existing detail and lineup tabs are reused. Internal source/update labels are
+not shown to visitors. Missing statistics remain missing, not zero.
 The metadata renderer does not call video play/pause/load, change its source,
 trigger ads or recreate the player. Background-tab polling stops and page exit
 aborts pending work.
@@ -94,7 +106,7 @@ aborts pending work.
   This policy covers match-data calls, not AWS video egress. Video traffic still
   consumes AWS transfer/credits under the existing HLS architecture.
 
-## Activation status
+## Initial cache-only qualification (2026-11-27)
 
 The shared app-cache mode matched all four selected fixtures and supplied their
 real API-Football IDs, logos, referee and venue. Venezia-Bologna also supplied
@@ -106,6 +118,23 @@ label, with no video calls or page errors in the metadata-only QA browser.
 The original saved Supabase URL no longer resolves, so an attempted read-only
 account-counter comparison could not complete. No quota mutation or provider
 request was made by that failed diagnostic. Zero additional provider requests is
-enforced by the active adapter's fixed cache-only endpoint and lack of a provider
+enforced by that initial adapter's fixed cache-only endpoint and lack of a provider
 key on AWS, not a claim that other application activity leaves its global counter
 unchanged.
+
+## Shared-detail upgrade (2026-11-28)
+
+The cache-only adapter remains available as a default for isolated callers, but
+the production metadata worker explicitly enables `app-shared-details`. A single
+diagnostic app `lineups` request for fixture 1570470 returned both complete starting
+elevens (Real Madrid and Alaves), their formations and substitutes. That diagnostic
+attempt is included conservatively in the initial persisted website counter.
+Deployment and public browser readback are recorded separately from local tests.
+
+The AWS `20261128-details3` release was activated and all 20 backend tests passed
+there. Public desktop/mobile verification displayed both complete Real Madrid and
+Alaves lineups and their formations, plus statistics. The four public player
+entries independently rendered the same shared details. A later worker run reused
+the cached data without additional app detail HTTP requests. The separate admin
+memory-pressure issue was corrected within its existing hard memory limit; no
+video, prewarm or admin process was restarted.

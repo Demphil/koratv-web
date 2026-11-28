@@ -65,7 +65,7 @@ function baseMatch(row, generatedAt, now) {
 export function mergeFixture(base, entry, now) {
   const f = entry.fixture, side = key => f.teams[entry.reverse ? key === 'home' ? 'away' : 'home' : key];
   const state = sourceMatchState({ status: f.fixture.status?.short });
-  const sharedCache = entry.sourceMode === 'app-cache-only';
+  const sharedCache = entry.sourceMode?.startsWith('app-');
   const fresh = entry.final || now - entry.checkedAt <= 20 * MINUTE;
   const regresses = base.playbackState === 'ended' && state !== 'ended'
     || base.playbackState === 'live' && state === 'upcoming';
@@ -130,13 +130,15 @@ export async function refreshMatchData({ snapshot, state = {}, client = null, no
     let entry = state.entries[id];
     const inWindow = now >= kickoff - 6 * 60 * MINUTE && now <= kickoff + 24 * 60 * MINUTE;
     const failureExpired = !(state.failures[id] > now);
-    const shared = client?.mode === 'app-cache-only';
+    const shared = client?.mode?.startsWith('app-');
     const incompleteFinal = shared && entry?.final && now - kickoff <= 6 * 60 * MINUTE
       && ['statistics', 'lineups', 'events'].some(field => !Array.isArray(entry.fixture[field]))
       && now - entry.checkedAt >= 30 * MINUTE;
-    const wantsDetails = incompleteFinal || now >= kickoff - 30 * MINUTE && (!entry?.final || !entry?.detailed)
+    const missingSharedDetails = client?.mode === 'app-shared-details' && entry && !entry.final
+      && ['lineups', 'statistics', 'events'].some(field => !entry.fixture[field]?.length);
+    const wantsDetails = incompleteFinal || missingSharedDetails || now >= kickoff - 30 * MINUTE && (!entry?.final || !entry?.detailed)
       && (!entry?.detailed || now >= kickoff && now - entry.checkedAt >= 10 * MINUTE);
-    if (client && (client.mode === 'app-cache-only' || now - contextAt <= 30 * MINUTE) && inWindow && failureExpired && (!entry || wantsDetails)) {
+    if (client && (shared || now - contextAt <= 30 * MINUTE) && inWindow && failureExpired && (!entry || wantsDetails)) {
       try {
         let found = entry && { fixture: entry.fixture, reverse: entry.reverse };
         if (!found) {
@@ -189,7 +191,7 @@ async function main() {
   const env = process.env, directory = env.PLAYER_MATCH_DATA_DIR || '/var/lib/koratv-match-data';
   const key = env.API_FOOTBALL_KEY || '';
   const client = env.PLAYER_MATCH_APP_ORIGIN ? createAppCacheClient({ origin: env.PLAYER_MATCH_APP_ORIGIN,
-    publicKey: env.PLAYER_MATCH_APP_PUBLIC_KEY, cacheDir: join(directory, 'shared-app-cache') })
+    publicKey: env.PLAYER_MATCH_APP_PUBLIC_KEY, cacheDir: join(directory, 'shared-app-cache'), withDetails: true })
     : key ? createApiFootballClient({ key, baseUrl: 'https://v3.football.api-sports.io',
     cacheDir: join(directory, 'api-cache'), dailyBudget: Math.min(60, Math.max(1, Number(env.PLAYER_API_DAILY_BUDGET || 60))),
     quotaReserve: Math.max(20, Number(env.PLAYER_API_QUOTA_RESERVE || 20)),

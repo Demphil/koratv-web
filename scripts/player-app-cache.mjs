@@ -1,12 +1,14 @@
 import { readFile, mkdir, writeFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { createSharedDetails } from './player-shared-details.mjs';
 
-export function createAppCacheClient({ origin, publicKey, cacheDir, now = Date.now, fetchImpl = fetch }) {
+export function createAppCacheClient({ origin, publicKey, cacheDir, now = Date.now, fetchImpl = fetch, withDetails = false, detailDailyLimit = 24 }) {
   if (origin !== 'https://api.korascoreai.com' || !publicKey) throw new Error('Invalid shared app cache configuration');
   const filename = join(cacheDir, 'app-viewer-cache.json');
   let memory, pending;
   const metrics = { cacheReads: 0, httpRequests: 0, providerRequests: 0 };
+  const details = withDetails ? createSharedDetails({ origin, publicKey, cacheDir, now, fetchImpl, dailyLimit: detailDailyLimit }) : null;
   async function load() {
     if (!memory) {
       try { memory = JSON.parse(await readFile(filename, 'utf8')); }
@@ -36,16 +38,20 @@ export function createAppCacheClient({ origin, publicKey, cacheDir, now = Date.n
     return rows;
   }
   return {
-    mode: 'app-cache-only',
+    mode: withDetails ? 'app-shared-details' : 'app-cache-only',
     async request(path, params) {
       if (path !== '/fixtures' || Object.keys(params).some(key => !['id', 'date', 'timezone'].includes(key))) throw new Error('Cache-only request denied');
       if (pending) await pending;
       else { pending = load(); try { await pending; } finally { pending = null; } }
       const rows = memory?.rows || [];
-      if (params.id) return structuredClone(rows.filter(row => row.fixture.id === Number(params.id)));
+      if (params.id) {
+        const matches = structuredClone(rows.filter(row => row.fixture.id === Number(params.id)));
+        if (details) for (let index = 0; index < matches.length; index++) matches[index] = await details.enrich(matches[index]);
+        return matches;
+      }
       if (params.date) return structuredClone(rows.filter(row => new Date(row.fixture.date).toISOString().slice(0, 10) === params.date));
       throw new Error('A bounded fixture selector is required');
     },
-    quota: () => ({ ...metrics }),
+    quota: () => ({ ...metrics, ...(details ? { providerRequests: null, ...details.metrics() } : {}) }),
   };
 }

@@ -131,3 +131,14 @@ test('cache-only discovery retries an initially missing fixture without a six-ho
   assert.equal(calls, 3); assert.equal(second.diagnostics.matched, 1);
   assert.equal(second.publicData.matches[publicMatchId(row.match_id)].sourceMode, 'app-cache-only');
 });
+
+test('a mapped summary without lineups is enriched immediately instead of waiting for the score refresh interval', async () => {
+  const summary = { ...fixture, lineups: undefined, statistics: undefined, events: undefined };
+  const first = await refreshMatchData({ snapshot: snapshot(), now,
+    client: { mode: 'app-cache-only', request: async () => [summary] } });
+  let calls = 0;
+  const next = await refreshMatchData({ snapshot: snapshot(now + 60000), now: now + 60000, state: first.state,
+    client: { mode: 'app-shared-details', request: async () => { calls++; return [fixture]; } } });
+  assert.equal(calls, 1);
+  assert.equal(next.publicData.matches[publicMatchId(row.match_id)].lineups[0].startXI[0].name, 'Player');
+});
