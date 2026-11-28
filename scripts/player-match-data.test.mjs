@@ -44,6 +44,27 @@ test('missing API key still exposes both real schedule logos without inventing d
   assert.ok(!JSON.stringify(result.publicData).includes('quota'));
 });
 
+test('lineup portraits use a verified image or positive provider player ID without an extra API call', async () => {
+  const details = structuredClone(fixture);
+  details.lineups[0].startXI = [
+    { player: { id: 278, name: 'With ID', photo: '' } },
+    { player: { id: 123, name: 'With photo', photo: 'https://media-1.api-sports.io/football/players/123.png' } },
+    { player: { id: 456, name: 'Untrusted photo', photo: 'https://untrusted.test/track.png' } },
+    { player: { id: -1, name: 'Invalid ID', photo: 'javascript:alert(1)' } },
+    { player: { id: '12/../../x', name: 'Invalid path' } }
+  ];
+  details.lineups[0].substitutes = [{ player: { id: 789, name: 'Substitute' } }];
+  let calls = 0;
+  const result = await refreshMatchData({ snapshot: snapshot(), now, client: { request: async () => { calls++; return [details]; } } });
+  const lineup = result.publicData.matches[publicMatchId(row.match_id)].lineups[0];
+  assert.deepEqual(lineup.startXI.map(player => player.photo), [
+    'https://media.api-sports.io/football/players/278.png', 'https://media-1.api-sports.io/football/players/123.png',
+    'https://media.api-sports.io/football/players/456.png', '', ''
+  ]);
+  assert.equal(lineup.substitutes[0].photo, 'https://media.api-sports.io/football/players/789.png');
+  assert.equal(calls, 2);
+});
+
 test('matching binds the exact two teams and kickoff; Paris FC cannot become PSG or a youth fixture', () => {
   assert.equal(resolveFixture(row, [fixture]).fixture.fixture.id, 1234);
   assert.equal(resolveFixture(row, [{ ...fixture, teams: { ...fixture.teams, away: { id: 85, name: 'Paris Saint Germain' } } }]), null);

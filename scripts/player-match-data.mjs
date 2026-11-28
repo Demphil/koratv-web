@@ -80,8 +80,12 @@ export function mergeFixture(base, entry, now) {
     type: text(event.type, 32), detail: text(event.detail), player: text(event.player?.name), assist: text(event.assist?.name),
     team: teamName(event.team?.id), elapsed: number(event.time?.elapsed), extra: number(event.time?.extra)
   }));
-  const player = item => ({ name: text(item.player?.name), number: number(item.player?.number),
-    grid: text(item.player?.grid, 12), photo: '' });
+  const player = item => {
+    const id = item.player?.id;
+    return { name: text(item.player?.name), number: number(item.player?.number), grid: text(item.player?.grid, 12),
+      photo: safeImage(item.player?.photo) || (Number.isSafeInteger(id) && id > 0
+        ? `https://media.api-sports.io/football/players/${id}.png` : '') };
+  };
   const lineups = (f.lineups || []).slice(0, 2).map(item => ({
     teamId: number(item.team?.id), team: teamName(item.team?.id), formation: text(item.formation, 32),
     coach: text(item.coach?.name), coachPhoto: safeImage(item.coach?.photo),
