@@ -26,7 +26,7 @@ export async function writeKoooraSnapshot(rows, {
     const previous = bytes.length <= 4 * 1024 * 1024 ? JSON.parse(bytes.toString('utf8')) : null;
     const age = at - Date.parse(previous?.generatedAt || '');
     if (previous?.version === 1 && Array.isArray(previous.matches) && previous.matches.length <= 5000 && age >= 0 && age <= 48 * 3600000) {
-      const seen = new Set(matches.map(row => row.match_id));
+      const seen = new Set(rows.filter(row => row.source === 'kooora').map(row => row.match_id));
       for (const input of previous.matches) {
         const kickoff = Date.parse(input.kickoff_time);
         if (!Number.isFinite(kickoff) || seen.has(input.match_id)) continue;

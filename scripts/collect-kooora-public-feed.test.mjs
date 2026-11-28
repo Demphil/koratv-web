@@ -47,6 +47,10 @@ test('a partial day response preserves missing current-day cards while fresh res
     assert.equal(data.matches.find(item => item.match_id === live.match_id).payload.status, 'RESULT');
     assert.equal(data.matches.filter(item => item.match_id === live.match_id).length, 1);
     assert.doesNotMatch(JSON.stringify(data), /never-public|providerUrl/);
+    await writeKoooraSnapshot([updated, { ...ended, active: false }], { outputPath, now: () => at + 60000 });
+    const cancelled = JSON.parse(await readFile(outputPath, 'utf8'));
+    assert.equal(cancelled.matches.length, 2);
+    assert.equal(cancelled.matches.some(item => item.match_id === ended.match_id), false);
   } finally { assert.ok(directory.startsWith(join(tmpdir(), 'kooora-pages-feed-'))); await rm(directory, { recursive: true, force: true }); }
 });
 
