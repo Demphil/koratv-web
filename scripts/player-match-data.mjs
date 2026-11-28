@@ -119,7 +119,7 @@ export async function refreshMatchData({ snapshot, state = {}, client = null, no
     || !Number.isFinite(generatedAt) || generatedAt > now + 5 * MINUTE || now - generatedAt > 48 * 60 * MINUTE) {
     throw new Error('Invalid or expired local schedule');
   }
-  const selected = new Set(selectedIds.slice(0, 20));
+  const selected = new Set(selectedIds);
   const currentRows = snapshot.matches.filter(row => row.source === 'kooora' && selected.has(row.match_id)
     && row.home_team && row.away_team && Number.isFinite(Date.parse(row.kickoff_time)));
   state = { entries: state.entries || {}, discovery: state.discovery || {}, failures: state.failures || {}, selectedRows: state.selectedRows || {} };

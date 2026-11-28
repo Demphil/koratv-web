@@ -19,6 +19,13 @@ const fixture = { fixture: { id: 1234, date: row.kickoff_time, status: { short: 
 };
 const snapshot = (time = now, rows = [row]) => ({ version: 1, generatedAt: new Date(time).toISOString(), matches: rows });
 
+test('all operator-selected match contexts survive beyond twenty without any provider requests', async () => {
+  const rows = Array.from({ length: 25 }, (_, index) => ({ ...row, match_id: `${row.match_id}_${index}` }));
+  const result = await refreshMatchData({ snapshot: snapshot(now, rows), now, selectedIds: rows.map(row => row.match_id) });
+  assert.equal(result.diagnostics.selected, 25); assert.equal(Object.keys(result.publicData.matches).length, 25);
+  assert.equal(result.diagnostics.apiConfigured, false);
+});
+
 test('current selected clubs join their exact bilingual API-Football identities', () => {
   for (const [home, away, apiHome, apiAway] of [
     ['ريال مدريد', 'ديبورتيفو ألافيس', 'Real Madrid', 'Alaves'],

@@ -17,7 +17,7 @@ let pendingRefresh;
 const STORAGE_KEY = 'operator_broadcast_selection_v1';
 export function validateBroadcastSelection(body) {
   if (body?.version !== 1 || !Number.isSafeInteger(body.revision) || typeof body.enabled !== 'boolean'
-    || !Array.isArray(body.matches) || body.matches.length > 8 || new Set(body.matches).size !== body.matches.length
+    || !Array.isArray(body.matches) || body.matches.length > 5000 || new Set(body.matches).size !== body.matches.length
     || body.matches.some(id => typeof id !== 'string' || id.length > 160 || !id.startsWith('kooora_'))) {
     throw Error('Invalid broadcast selection');
   }

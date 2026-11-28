@@ -2,6 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { refreshBroadcastSelection, isSelectedBroadcast, validateBroadcastSelection } from '../shared/broadcast-selection.mjs';
 
+test('operator selections beyond eight are accepted without truncation', () => {
+  const matches = Array.from({ length: 25 }, (_, index) => `kooora_2026-11-29_team_${index}_vs_away`);
+  assert.deepEqual(validateBroadcastSelection({ version: 1, revision: 20, enabled: true, matches }).matches, matches);
+});
+
 test('runtime operator selection replaces the archived list, supports empty selection, and coalesces polls', async () => {
   let calls = 0;
   const id = 'kooora_2026-11-28_الاتفاق_vs_الهلال';
