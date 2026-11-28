@@ -118,13 +118,13 @@ function readCachedFeedRef(fetchImpl, now) {
   return '';
 }
 
-async function resolveImmutableSnapshotUrl(snapshotTarget, { fetchImpl, force, now }) {
+async function resolveImmutableSnapshotUrl(snapshotTarget, { fetchImpl, force, now, signal }) {
   const cachedSha = readCachedFeedRef(fetchImpl, now);
   if (cachedSha) return new URL(snapshotTarget.href.replace('/public-match-feed/', `/${cachedSha}/`));
 
   const response = await fetchImpl(FEED_REF_URL, {
     cache: 'no-store', credentials: 'omit', headers: { Accept: 'application/vnd.github+json' },
-    signal: AbortSignal.timeout(5000),
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(5000)]) : AbortSignal.timeout(5000),
   });
   if (!response.ok) throw new Error(`GitHub feed version status ${response.status}`);
   const ref = await response.json();
@@ -139,11 +139,12 @@ async function resolveImmutableSnapshotUrl(snapshotTarget, { fetchImpl, force, n
   return new URL(snapshotTarget.href.replace('/public-match-feed/', `/${sha}/`));
 }
 
-async function fetchSnapshot(target, { fetchImpl, force, now, mutable = false, onStaleSchedule }) {
+async function fetchSnapshot(target, { fetchImpl, force, now, mutable = false, onStaleSchedule, signal }) {
   const suffix = force && mutable ? `?t=${now}` : '';
   const response = await fetchImpl(`${target.href}${suffix}`, {
     cache: force ? 'no-store' : 'default', credentials: 'omit',
-    headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(5000),
+    headers: { Accept: 'application/json' },
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(5000)]) : AbortSignal.timeout(5000),
   });
   if (!response.ok) throw new Error(`Static match feed status ${response.status}`);
   const body = await response.json();
@@ -167,39 +168,60 @@ async function fetchSnapshot(target, { fetchImpl, force, now, mutable = false, o
   }
 }
 
+async function firstHealthySnapshot(primary, backup, controller, delayMs) {
+  let timer, startBackup;
+  const fallback = new Promise((resolve, reject) => {
+    let started = false;
+    startBackup = () => {
+      if (started || controller.signal.aborted) return;
+      started = true; clearTimeout(timer);
+      backup().then(resolve, reject);
+    };
+    timer = setTimeout(startBackup, delayMs);
+  });
+  const preferred = primary().catch(error => { startBackup(); throw error; });
+  try { return await Promise.any([preferred, fallback]); }
+  finally { clearTimeout(timer); controller.abort(); }
+}
+
 export async function loadWebsiteMatchFeed(apiOrigin, {
   snapshotUrl = 'https://raw.githubusercontent.com/Demphil/koratv-web/public-match-feed/site-metadata/matches.json',
-  fetchImpl = fetch, force = false, now = Date.now(), metadataOrigin = apiOrigin,
+  fetchImpl = fetch, force = false, now = Date.now(), metadataOrigin = apiOrigin, metadataFallbackDelayMs = 750,
 } = {}) {
-  await refreshBroadcastSelection({ fetchImpl, now, force });
   const apiBase = safeOrigin(apiOrigin, 'match API');
   const metadataBase = safeOrigin(metadataOrigin, 'match metadata');
   const snapshotTarget = safeSnapshotUrl(snapshotUrl);
+  await refreshBroadcastSelection({ fetchImpl, now, force });
   let snapshotError;
   let scheduleFallback;
   const onStaleSchedule = (matches, generatedAt) => {
     if (!scheduleFallback || generatedAt > scheduleFallback.generatedAt) scheduleFallback = { matches, generatedAt };
   };
 
-  // Poll GitHub directly so a retired streaming host cannot delay schedule updates.
-  if (force) {
+  // Keep GitHub preferred, but do not queue healthy metadata behind blocked requests.
+  const controller = new AbortController();
+  const options = { fetchImpl, force, now, onStaleSchedule, signal: controller.signal };
+  const githubSnapshot = async () => {
+    let lastError;
+    if (force) {
+      try { return await fetchSnapshot(snapshotTarget, { ...options, mutable: true }); }
+      catch (error) { lastError = error; }
+    }
     try {
-      return await fetchSnapshot(snapshotTarget, { fetchImpl, force, now, mutable: true, onStaleSchedule });
-    } catch (error) { snapshotError = error; }
+      const target = await resolveImmutableSnapshotUrl(snapshotTarget, options);
+      return await fetchSnapshot(target, options);
+    } catch (error) { lastError = error; }
+    if (controller.signal.aborted) throw lastError;
+    try { return await fetchSnapshot(snapshotTarget, { ...options, mutable: true }); }
+    catch (error) { throw new Error(`${lastError.message}; mutable snapshot failed (${error.message})`); }
+  };
+  try {
+    return await firstHealthySnapshot(githubSnapshot,
+      () => fetchSnapshot(new URL('/site-metadata/matches.json', metadataBase), options), controller,
+      Math.max(0, Math.min(1000, Number(metadataFallbackDelayMs) || 0)));
+  } catch (error) {
+    snapshotError = new Error((error.errors || [error]).map(item => item.message).join('; '));
   }
-
-  try {
-    const immutableTarget = await resolveImmutableSnapshotUrl(snapshotTarget, { fetchImpl, force, now });
-    return await fetchSnapshot(immutableTarget, { fetchImpl, force, now, onStaleSchedule });
-  } catch (error) { snapshotError = error; }
-
-  try {
-    return await fetchSnapshot(snapshotTarget, { fetchImpl, force, now, mutable: true, onStaleSchedule });
-  } catch (error) { snapshotError = new Error(`${snapshotError.message}; mutable snapshot failed (${error.message})`); }
-
-  try {
-    return await fetchSnapshot(new URL('/site-metadata/matches.json', metadataBase), { fetchImpl, force, now, onStaleSchedule });
-  } catch (error) { snapshotError = new Error(`${snapshotError.message}; metadata snapshot failed (${error.message})`); }
 
   try {
     const response = await fetchImpl(`${apiBase}/api/matches${force ? `?t=${now}` : ''}`, {
