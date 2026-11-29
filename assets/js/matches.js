@@ -194,7 +194,7 @@ function renderMatch(match) {
   const isEnded = displayState === 'ended';
   const isLive = displayState === 'live';
   const isPaused = match.broadcastPaused === true || match.resourceStatus === 'PAUSED';
-  const isSoon = diffMins > 0 && diffMins <= 60; 
+  const isSoon = displayState === 'upcoming' && diffMins > 0 && diffMins <= 60;
   const hasKnownSource = match.sourceAvailable === true || Boolean(match.channelName);
   const canOpenSecurePlayer = match.selectedForBroadcast === true && (lifecycleState === 'live' || isPaused) && !isEnded && (match.scheduleOnly !== true || selectedWindow);
   const canOpenInformation = match.selectedForBroadcast !== true;

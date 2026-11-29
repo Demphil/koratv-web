@@ -58,6 +58,9 @@ test('the rendered card links to the player before kickoff, not to the wait dial
   assert.match(renderAt(29), /href="https:\/\/fabor\.sbs\/739184\.html\?match=123"/);
   assert.doesNotMatch(renderAt(29), /href="#wait-modal"/);
   assert.match(renderAt(31), /href="#wait-modal"/);
+  const confirmedLive = render({ ...match, status: 'LIVE', scheduledAt: new Date(Date.now() + 60000).toISOString() });
+  assert.match(confirmedLive, /جارية/);
+  assert.doesNotMatch(confirmedLive, /قريباً/);
   const stale = render({ ...match, selectedForBroadcast: false, scheduleOnly: true, status: 'LIVE', scheduledAt: new Date(Date.now() - 60000).toISOString() });
   assert.match(stale, /view=details|data-information-match-id=/);
   assert.doesNotMatch(stale, /href="#wait-modal"/);
