@@ -61,6 +61,13 @@ on:
       - "assets/css/icons.css"
       - "assets/fonts/**"
       - "assets/images/logo-header.webp"
+      - "assets/css/koratv-red-pages.css"
+      - "assets/images/koratv-*"
+      - "favicon.ico"
+      - "assets/images/favicon.ico"
+      - "assets/js/app-showcase.js"
+      - "scripts/koratv-brand.cjs"
+      - "scripts/koratv-brand.test.cjs"
       - ".github/workflows/*.yml"
   workflow_dispatch:
 
@@ -105,6 +112,7 @@ jobs:
           node --test scripts/match-loading.test.cjs scripts/match-refresh.test.cjs
           node --test scripts/public-match-feed.test.mjs scripts/feed-failover.test.mjs scripts/match-opening.test.mjs scripts/match-ordering.test.mjs scripts/broadcast-selection.test.mjs scripts/runtime-broadcast-selection.test.mjs
           node --test scripts/korafabor-theme.test.cjs
+          node --test scripts/koratv-brand.test.cjs
           node --test scripts/monetag-window.test.cjs scripts/ad-window-integration.test.cjs
 
       - name: Test indexable match pages

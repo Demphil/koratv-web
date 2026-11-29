@@ -2,15 +2,15 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { createHash } = require('node:crypto');
 const { load } = require('cheerio');
+const { VERSION, HOME_TITLE, HOME_DESCRIPTION, HOME_HEADING } = require('./koratv-brand.cjs');
 const root = path.resolve(__dirname, '..');
 
 test('both pages keep the Njalla shield favicon and the same four footer columns', () => {
   const home = load(fs.readFileSync(path.join(root, 'index.html'), 'utf8'));
   const news = load(fs.readFileSync(path.join(root, 'news.html'), 'utf8'));
   for (const $ of [home, news]) {
-    assert.equal($('link[rel="icon"]').attr('href'), '/assets/images/koratv-mark.svg?v=20261114-koratv-green');
+    assert.equal($('link[rel="icon"]').attr('href'), '/assets/images/koratv-mark.svg?v=' + VERSION);
     assert.equal($('link[rel="icon"]').attr('type'), 'image/svg+xml');
     assert.equal($('.footer-extra-links[data-site-footer] .footer-widget').length, 4);
     assert.equal($('#current-year').length, 1);
@@ -19,15 +19,17 @@ test('both pages keep the Njalla shield favicon and the same four footer columns
   assert.deepEqual(footerItems(news), footerItems(home));
   assert.ok(news('.footer-extra-links a[href^="/#"]').length > 0);
   const svg = fs.readFileSync(path.join(root, 'assets/images/koratv-mark.svg'), 'utf8').replace(/\r\n/g, '\n');
-  assert.equal(createHash('sha256').update(svg).digest('hex'), '38de21c08117aefcb6a0cdb606bc20227d4ea770c93e4cad8a61f612e9157f1f');
+  assert.match(svg, /M75 6 137 28 128 106 75 146 22 106 13 28Z/);
+  assert.match(svg, /#ff354f/);
+  assert.doesNotMatch(svg, /#76e4b6|#267a5d/);
 });
 
-test('home and news use the green KoraTV shield instead of the legacy rectangular logo', () => {
+test('home and news preserve the shield geometry with the red KoraTV identity', () => {
   for (const file of ['index.html', 'news.html']) {
     const $ = load(fs.readFileSync(path.join(root, file), 'utf8'));
     const logo = $('.header .logo img');
     assert.equal(logo.length, 1);
-    assert.equal(logo.attr('src'), '/assets/images/koratv-logo.svg?v=20261116-shield');
+    assert.equal(logo.attr('src'), '/assets/images/koratv-logo.svg?v=' + VERSION);
     assert.equal(logo.attr('width'), '230');
     assert.equal(logo.attr('height'), '56');
     assert.match(logo.attr('alt'), /KoraTV/);
@@ -35,14 +37,15 @@ test('home and news use the green KoraTV shield instead of the legacy rectangula
   const svg = fs.readFileSync(path.join(root, 'assets/images/koratv-logo.svg'), 'utf8');
   assert.match(svg, /<title id="title">KoraTV<\/title>/);
   assert.match(svg, /id="shield"/);
-  assert.match(svg, /id="emerald"/);
+  assert.match(svg, /id="scarlet"/);
 });
 
 test('homepage has one consistent brand graph, useful title and no competitor identities', () => {
   const $ = load(fs.readFileSync(path.join(root, 'index.html'), 'utf8'));
   assert.equal($('h1').length, 1);
-  assert.match($('title').text(), /^koratv \| كورة تي في - نتائج مباريات اليوم وإحصائياتها$/);
-  assert.match($('meta[name="description"]').attr('content'), /الأحداث الحية/);
+  assert.equal($('title').text(), HOME_TITLE);
+  assert.equal($('meta[name="description"]').attr('content'), HOME_DESCRIPTION);
+  assert.equal($('h1').text(), HOME_HEADING);
   assert.match($('meta[name="robots"]').attr('content'), /max-snippet:-1/);
   assert.equal($('link[rel="canonical"]').attr('href'), 'https://koratv.click/');
   assert.equal($('script[type="application/ld+json"]').length, 1);
@@ -105,7 +108,7 @@ test('app display uses its own emerald and coral identity, real preview and offi
   assert.match(css, /width: 202px; height: 238px/);
   assert.match(css, /object-fit: contain/);
   assert.doesNotMatch(css, /showcase-dialog|calc\(\(100% - 45px\) \/ 6\)/);
-  assert.match($('link[rel="icon"]').attr('href'), /koratv-mark\.svg\?v=20261114-koratv-green/);
+  assert.equal($('link[rel="icon"]').attr('href'), '/assets/images/koratv-mark.svg?v=' + VERSION);
   for (const file of ['korascoreai-forecast-engine.webp', 'app-showcase/forecast-540.webp', 'google-play-badge.png'])
     assert.ok(fs.statSync(path.join(root, 'assets/images', file)).size < 100000);
   const icon = fs.readFileSync(path.join(root, 'favicon.ico'));

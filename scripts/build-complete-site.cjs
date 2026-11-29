@@ -4,6 +4,7 @@ const { load } = require('cheerio');
 const { buildPublicSite } = require('./build-public-site.cjs');
 const { generate } = require('./generate-match-pages.cjs');
 const { generateNews, normalize, articlePath } = require('./news-pages.cjs');
+const { brandPublication } = require('./koratv-brand.cjs');
 
 function assertCompletePublication(root, output, { siteUrl: siteUrlOverride } = {}) {
   const host = fs.readFileSync(path.join(root, 'CNAME'), 'utf8').trim();
@@ -57,6 +58,7 @@ async function buildCompleteSite({ root = path.resolve(__dirname, '..'),
   const output = await build({ root });
   await matches(output);
   await news({ root, output });
+  brandPublication(root, output);
   const verified = assertCompletePublication(root, output);
   console.log('Complete publication verified: ' + JSON.stringify(verified));
   return { output, ...verified };

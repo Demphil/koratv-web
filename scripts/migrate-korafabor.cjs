@@ -44,7 +44,8 @@ function ownedUrl(value) {
   if (typeof value !== 'string' || !/^https?:\/\/(?:www\.)?koratv\.click(?:[\/#?]|$)/i.test(value)) return value;
   const url = new URL(value);
   if (/^https?:\/\/(?:www\.)?koratv\.click$/i.test(value)) return SITE;
-  return SITE + url.pathname + url.search + url.hash;
+  const pathname = url.pathname.replace(/\/assets\/images\/koratv-(logo\.svg|social\.png|mark\.svg|favicon\.png)$/, (_, asset) => '/assets/images/korafabor-' + (/^(?:mark|favicon)/.test(asset) ? 'favicon.png' : asset));
+  return SITE + pathname + url.search + url.hash;
 }
 function structured(value, key = '') {
   if (Array.isArray(value)) return value.filter(item => key !== 'sameAs' || !['https://www.tiktok.com/@koratv.click', 'https://www.instagram.com/koratv.click'].includes(item)).map(item => structured(item, key));
@@ -56,11 +57,17 @@ function structured(value, key = '') {
 function rewriteHtml(html, route, options = {}) {
   if (/^google[a-f0-9]+\.html$/.test(route)) return html;
   const $ = load(html);
-  $('link[href*="/assets/css/koratv-green-pages.css"],style[data-source="/assets/css/koratv-green-pages.css"]').remove();
+  $('link[href*="/assets/css/koratv-green-pages.css"],style[data-source="/assets/css/koratv-green-pages.css"],link[href*="/assets/css/koratv-red-pages.css"],style[data-source="/assets/css/koratv-red-pages.css"],.koratv-depth').remove();
+  $('html').removeClass('koratv-red-theme');
   $('meta[name="ezoic-site-verification"],link[rel="dns-prefetch"][href="//quge5.com"],link[rel="dns-prefetch"][href="//nap5k.com"]').remove();
   $('link[rel="preload"][as="image"][href="/assets/images/logo-header.webp"]').remove();
   for (const element of $('[href],[src]').toArray()) {
-    for (const attribute of ['href', 'src']) if ($(element).attr(attribute)) $(element).attr(attribute, ownedUrl($(element).attr(attribute)));
+    for (const attribute of ['href', 'src']) if ($(element).attr(attribute)) {
+      let value = ownedUrl($(element).attr(attribute));
+      if (/^\/assets\/images\/koratv-(?:logo\.svg|social\.png|mark\.svg|favicon\.png)(?:\?|$)/.test(value))
+        value = value.replace(/koratv-(logo\.svg|social\.png|mark\.svg|favicon\.png)/, (_, asset) => 'korafabor-' + (/^(?:mark|favicon)/.test(asset) ? 'favicon.png' : asset));
+      $(element).attr(attribute, value);
+    }
   }
   $('a[href="https://www.tiktok.com/@koratv.click"],a[href="https://www.instagram.com/koratv.click"]').remove();
   const adapter = $('script[src*="/assets/js/monetag-window.js"]');
@@ -226,6 +233,13 @@ function migrate(output, root = path.resolve(__dirname, '..')) {
   fs.copyFileSync(path.join(root, 'assets/css/korafabor-brand.css'), path.join(output, 'assets/css/korafabor-brand.css'));
   fs.copyFileSync(path.join(root, 'assets/css/mobile-viewport.css'), path.join(output, 'assets/css/mobile-viewport.css'));
   fs.copyFileSync(path.join(root, 'assets/css/korafabor-theme.css'), path.join(output, 'assets/css/korafabor-theme.css'));
+  const favicon = fs.readFileSync(path.join(output, 'assets/images/korafabor-favicon.png'));
+  const icon = Buffer.alloc(22);
+  icon.writeUInt16LE(1, 2); icon.writeUInt16LE(1, 4);
+  icon[6] = favicon.readUInt32BE(16) % 256; icon[7] = favicon.readUInt32BE(20) % 256;
+  icon.writeUInt16LE(1, 10); icon.writeUInt16LE(32, 12);
+  icon.writeUInt32LE(favicon.length, 14); icon.writeUInt32LE(22, 18);
+  for (const file of ['favicon.ico', 'assets/images/favicon.ico']) fs.writeFileSync(path.join(output, file), Buffer.concat([icon, favicon]));
   const publication = assertCompletePublication(root, output, { siteUrl: SITE });
   const $ = load(fs.readFileSync(path.join(output, 'sitemap.xml'), 'utf8'), { xmlMode: true });
   $('loc').each((_, element) => {

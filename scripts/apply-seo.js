@@ -1,5 +1,6 @@
 const fs = require("fs");
 const path = require("path");
+const { brandHtml, HOME_TITLE, HOME_HEADING, HOME_DESCRIPTION } = require('./koratv-brand.cjs');
 
 const root = path.resolve(__dirname, "..");
 const cname = path.join(root, "CNAME");
@@ -12,7 +13,7 @@ const brand = isFraja ? "فرجة" : "koratv";
 const alternateNames = isFraja ? ["Fraja"] : ["KoraTV", "كورة تي في", "كورا تي في", "koratv.click"];
 const logoPath = isFraja && fs.existsSync(path.join(root, "assets/images/fraja-logo.svg"))
   ? "/assets/images/fraja-logo.svg"
-  : "/assets/images/logo.png";
+  : "/assets/images/koratv-logo.svg";
 const logoUrl = `${siteUrl}${logoPath}`;
 const today = new Date().toISOString().slice(0, 10);
 
@@ -22,13 +23,13 @@ const pages = [
     path: "/",
     title: isFraja
       ? "جدول مباريات اليوم ونتائج كرة القدم | فرجة"
-      : "koratv | كورة تي في - نتائج مباريات اليوم وإحصائياتها",
+      : HOME_TITLE,
     description: isFraja
       ? "اعرف مواعيد مباريات كرة القدم ونتائجها اليوم، مرتبة بحسب وقت البداية والبطولة وحالة المباراة، مع تحديثات للمتابعة من الهاتف."
-      : "نتائج مباريات اليوم مباشرة على koratv كورة تي في، مع مواعيد اللقاءات بتوقيت المغرب، وإحصائيات كرة القدم والأحداث الحية وأخبار الفرق والبطولات.",
+      : HOME_DESCRIPTION,
     h1: isFraja
       ? "مواعيد مباريات اليوم ونتائجها"
-      : "koratv | كورة تي في - نتائج المباريات وإحصائياتها",
+      : HOME_HEADING,
     type: "WebPage",
   },
   {
@@ -155,6 +156,7 @@ function updatePage(page) {
     `<h1$1>${escapeHtml(page.h1)}</h1>`,
   );
   html = html.replace(/href="index\.html"/g, 'href="/"');
+  if (new URL(siteUrl).hostname === 'koratv.click') html = brandHtml(html, page.file);
   fs.writeFileSync(file, html, "utf8");
 }
 

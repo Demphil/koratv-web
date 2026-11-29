@@ -1,4 +1,7 @@
 import { Scene, OrthographicCamera, WebGLRenderer, Mesh, PlaneGeometry, MeshBasicMaterial, TextureLoader, SRGBColorSpace, LinearFilter } from 'three';
+import { startKoratvDepth } from './koratv-depth.mjs';
+
+startKoratvDepth();
 
 const root = document.querySelector('[data-app-showcase]');
 if (root) {
