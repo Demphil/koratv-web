@@ -6,15 +6,22 @@ import { createSharedDetails } from './player-shared-details.mjs';
 export function createAppCacheClient({ origin, publicKey, cacheDir, now = Date.now, fetchImpl = fetch, withDetails = false, detailDailyLimit = 24 }) {
   if (origin !== 'https://api.korascoreai.com' || !publicKey) throw new Error('Invalid shared app cache configuration');
   const filename = join(cacheDir, 'app-viewer-cache.json');
-  let memory, pending;
+  let memory, pending, failedUntil = 0, lastError;
+  const maxBytes = 8 * 1024 * 1024;
   const metrics = { cacheReads: 0, httpRequests: 0, providerRequests: 0 };
   const details = withDetails ? createSharedDetails({ origin, publicKey, cacheDir, now, fetchImpl, dailyLimit: detailDailyLimit }) : null;
   async function load() {
     if (!memory) {
-      try { memory = JSON.parse(await readFile(filename, 'utf8')); }
+      try {
+        const bytes = await readFile(filename);
+        if (bytes.length > maxBytes) throw new Error('Shared cache exceeds size limit');
+        memory = JSON.parse(bytes.toString('utf8'));
+        if (!Number.isFinite(memory.readAt) || !Array.isArray(memory.rows) || memory.rows.length > 1000) throw new Error('Invalid shared app cache');
+      }
       catch (error) { if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error; }
     }
     if (memory && now() - memory.readAt >= 0 && now() - memory.readAt < 10 * 60000) { metrics.cacheReads++; return memory.rows; }
+    if (failedUntil > now()) throw lastError;
     metrics.httpRequests++;
     const response = await fetchImpl(origin + '/functions/v1/sports', { method: 'POST', redirect: 'error',
       headers: { apikey: publicKey, Authorization: `Bearer ${publicKey}`, 'Content-Type': 'application/json' },
@@ -23,7 +30,7 @@ export function createAppCacheClient({ origin, publicKey, cacheDir, now = Date.n
     const chunks = []; let bytes = 0;
     for await (const chunk of response.body) {
       bytes += chunk.byteLength;
-      if (bytes > 2 * 1024 * 1024) { await response.body.cancel().catch(() => {}); throw new Error('Shared cache exceeds size limit'); }
+      if (bytes > maxBytes) throw new Error('Shared cache exceeds size limit');
       chunks.push(chunk);
     }
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -42,7 +49,10 @@ export function createAppCacheClient({ origin, publicKey, cacheDir, now = Date.n
     async request(path, params) {
       if (path !== '/fixtures' || Object.keys(params).some(key => !['id', 'date', 'timezone'].includes(key))) throw new Error('Cache-only request denied');
       if (pending) await pending;
-      else { pending = load(); try { await pending; } finally { pending = null; } }
+      else {
+        pending = load().catch(error => { lastError = error; failedUntil = now() + 15 * 60000; throw error; });
+        try { await pending; } finally { pending = null; }
+      }
       const rows = memory?.rows || [];
       if (params.id) {
         const matches = structuredClone(rows.filter(row => row.fixture.id === Number(params.id)));

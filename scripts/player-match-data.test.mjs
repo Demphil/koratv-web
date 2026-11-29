@@ -90,6 +90,26 @@ test('matching binds the exact two teams and kickoff; Paris FC cannot become PSG
   assert.equal(resolveFixture(row, [fixture, { ...fixture, fixture: { ...fixture.fixture, id: 1235 } }]), null);
 });
 
+test('source English aliases survive local aliases and require both teams with the same kickoff', () => {
+  const input = { ...row, home_team: 'اسم المصدر الأول', away_team: 'اسم المصدر الثاني',
+    payload: { homeTeamEnglish: 'Different display', awayTeamEnglish: 'Different away display',
+      homeTeamEnglishAliases: ['Brest'], awayTeamEnglishAliases: ['Paris FC'] } };
+  assert.equal(resolveFixture(input, [fixture])?.fixture.fixture.id, 1234);
+  assert.equal(resolveFixture(input, [{ ...fixture, teams: { ...fixture.teams, away: { id: 99, name: 'Other Club' } } }]), null);
+});
+
+test('API-Football cannot end playback before Kooora confirms the final status', async () => {
+  const apiFinal = { ...fixture, fixture: { ...fixture.fixture, status: { short: 'FT' } } };
+  const client = { mode: 'app-shared-details', request: async () => [apiFinal] };
+  const live = await refreshMatchData({ snapshot: snapshot(), now, client });
+  assert.equal(live.publicData.matches[publicMatchId(row.match_id)].playbackState, 'live');
+  const endedRow = { ...row, payload: { ...row.payload, status: 'RESULT', isLive: false, isFinished: true,
+    finishConfirmedAt: new Date(now).toISOString() } };
+  const ended = await refreshMatchData({ snapshot: snapshot(now, [endedRow]), now, client });
+  assert.equal(ended.publicData.matches[publicMatchId(row.match_id)].playbackState, 'ended');
+  assert.equal(ended.publicData.matches[publicMatchId(row.match_id)].finishConfirmedBy, 'kooora');
+});
+
 test('one lookup and one bundled detail request serve subsequent worker runs without viewer-triggered calls', async () => {
   const calls = [];
   const client = { request: async (path, params) => { calls.push([path, params]); return [fixture]; } };

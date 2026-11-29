@@ -558,7 +558,7 @@ function startLiveRefresh() {
         loadAndRenderMatches({ force: true }).catch(error => {
             console.warn('[MATCHES] live refresh failed:', error);
         });
-    }, 30000);
+    }, 120000);
 
     document.addEventListener('visibilitychange', () => {
         if (!document.hidden) {

@@ -25,11 +25,30 @@ test('collector reads yesterday, today and tomorrow so a live match can cross mi
       return [{ ...structuredClone(row), expectedDate: options.expectedDate }];
     },
     enrich: async rows => { rows[0].payload.channels.push('beIN SPORTS 2'); },
+    enrichNames: async rows => rows,
     write: async rows => ({ count: rows.length })
   });
 
   assert.equal(calls.length, 3);
   assert.equal(result.count, 3);
+});
+
+test('collector keeps bilingual team identities and confirms only explicitly finished source rows', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'kooora-confirmation-'));
+  const outputPath = join(directory, 'matches.json'), at = Date.parse('2026-11-16T21:00:00Z');
+  try {
+    const input = { ...structuredClone(row), payload: { ...row.payload, homeSourceTeamId: 'stable-home',
+      homeTeamEnglish: 'Home Club', homeTeamEnglishAliases: ['Home Club', 'Home FC'] } };
+    await writeKoooraSnapshot([input], { outputPath, now: () => at });
+    let body = JSON.parse(await readFile(outputPath, 'utf8'));
+    assert.equal(body.matches[0].payload.homeSourceTeamId, 'stable-home');
+    assert.deepEqual(body.matches[0].payload.homeTeamEnglishAliases, ['Home Club', 'Home FC']);
+    assert.equal(body.matches[0].payload.finishConfirmedAt, '');
+    input.payload = { ...input.payload, status: 'RESULT', isLive: false, isFinished: true };
+    await writeKoooraSnapshot([input], { outputPath, now: () => at + 120000 });
+    body = JSON.parse(await readFile(outputPath, 'utf8'));
+    assert.equal(body.matches[0].payload.finishConfirmedAt, new Date(at + 120000).toISOString());
+  } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
 test('a partial day response preserves missing current-day cards while fresh results replace old ones', async () => {

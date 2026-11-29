@@ -24,3 +24,34 @@ test('shared app cache reads cannot trigger provider endpoints or expose the app
     for (const name of await readdir(cacheDir)) assert.ok(!(await readFile(join(cacheDir, name), 'utf8')).includes(options.publicKey));
   } finally { await rm(cacheDir, { recursive: true, force: true }); }
 });
+
+test('a valid shared summary larger than two MiB is accepted and reused for every fixture', async () => {
+  const cacheDir = await mkdtemp(join(tmpdir(), 'player-app-large-'));
+  let calls = 0;
+  const row = { fixture: { id: 123, date: '2026-11-29T14:30:00Z' }, teams: { home: { id: 1 }, away: { id: 2 } },
+    cachedDetail: 'x'.repeat(2 * 1024 * 1024 + 100) };
+  const options = { origin: 'https://api.korascoreai.com', publicKey: 'test-public-key', cacheDir,
+    fetchImpl: async () => { calls++; return new Response(JSON.stringify([row])); } };
+  try {
+    const client = createAppCacheClient(options);
+    assert.equal((await client.request('/fixtures', { date: '2026-11-29' })).length, 1);
+    assert.equal((await client.request('/fixtures', { id: 123 })).length, 1);
+    const restarted = createAppCacheClient(options);
+    assert.equal((await restarted.request('/fixtures', { id: 123 })).length, 1);
+    assert.equal(calls, 1);
+  } finally { await rm(cacheDir, { recursive: true, force: true }); }
+});
+
+test('an oversized or unavailable shared summary is requested once per cooldown, not once per match', async () => {
+  const cacheDir = await mkdtemp(join(tmpdir(), 'player-app-backoff-'));
+  let calls = 0, at = Date.now();
+  const client = createAppCacheClient({ origin: 'https://api.korascoreai.com', publicKey: 'test-public-key', cacheDir,
+    now: () => at, fetchImpl: async () => { calls++; return new Response('x'.repeat(8 * 1024 * 1024 + 1)); } });
+  try {
+    for (let id = 1; id <= 28; id++) await assert.rejects(client.request('/fixtures', { id }), /size limit/);
+    assert.equal(calls, 1);
+    at += 15 * 60000 + 1;
+    await assert.rejects(client.request('/fixtures', { id: 29 }), /size limit/);
+    assert.equal(calls, 2);
+  } finally { await rm(cacheDir, { recursive: true, force: true }); }
+});

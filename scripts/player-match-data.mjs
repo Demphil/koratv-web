@@ -39,7 +39,8 @@ function names(row, side) {
 
 export function resolveFixture(row, fixtures) {
   const enriched = { ...row, payload: { ...row.payload,
-    homeTeamEnglishAliases: aliases.get(row.home_team) || [], awayTeamEnglishAliases: aliases.get(row.away_team) || [] } };
+    homeTeamEnglishAliases: [...new Set([...(row.payload?.homeTeamEnglishAliases || []), ...(aliases.get(row.home_team) || [])])],
+    awayTeamEnglishAliases: [...new Set([...(row.payload?.awayTeamEnglishAliases || []), ...(aliases.get(row.away_team) || [])])] } };
   const matches = fixtures.filter(item => Number.isSafeInteger(item?.fixture?.id) && item.fixture.id > 0 && sameFixture(enriched, {
     home_team: item.teams?.home?.name, away_team: item.teams?.away?.name,
     kickoff_time: item.fixture.date, league: item.league?.name, payload: {}
@@ -58,6 +59,7 @@ function baseMatch(row, generatedAt, now) {
     playbackState: state, liveMinute: number(p.liveMinute), liveExtraMinute: number(p.liveExtraMinute) || 0,
     channelName: text(row.channel || p.channel), dataSource: 'kooora', detailsState: 'pending',
     scheduleUpdatedAt: new Date(generatedAt).toISOString(), snapshotStale: now - generatedAt > 30 * MINUTE,
+    finishConfirmedBy: state === 'ended' ? 'kooora' : '', finishConfirmedAt: state === 'ended' ? p.finishConfirmedAt || p.sourceCheckedAt || '' : '',
     statistics: [], events: [], goals: [], lineups: [], players: [],
     detailStates: { lineups: 'pending' }, eventDetailsLoaded: false
   };
@@ -99,7 +101,7 @@ export function mergeFixture(base, entry, now) {
     ...base, dataSource: 'api-football', sourceFixtureId: f.fixture.id,
     homeTeamId: home.id, awayTeamId: away.id, homeTeamEnglish: text(home.name), awayTeamEnglish: text(away.name),
     homeLogo: safeImage(home.logo) || base.homeLogo, awayLogo: safeImage(away.logo) || base.awayLogo,
-    ...(fresh && !regresses ? { playbackState: state, liveMinute: number(f.fixture.status?.elapsed),
+    ...(fresh && !regresses ? { liveMinute: number(f.fixture.status?.elapsed),
       liveExtraMinute: number(f.fixture.status?.extra) || 0,
       score: number(scoreHome) != null && number(scoreAway) != null ? `${scoreHome} - ${scoreAway}` : 'VS' } : {}),
     referee: text(f.fixture.referee), venue: text(f.fixture.venue?.name), venueCity: text(f.fixture.venue?.city),

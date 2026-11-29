@@ -6,7 +6,8 @@ const logo = value => {
 };
 export function publicMetadataRow(row) {
   const p = row.payload || {};
-  const payload = Object.fromEntries(['score', 'status', 'time', 'homeTeamEnglish', 'awayTeamEnglish', 'leagueCountry', 'channel']
+  const payload = Object.fromEntries(['score', 'status', 'time', 'homeTeamEnglish', 'awayTeamEnglish', 'leagueCountry', 'channel',
+    'homeSourceTeamId', 'awaySourceTeamId', 'sourceMatchId', 'sourceCheckedAt', 'finishConfirmedAt']
     .filter(key => typeof p[key] === 'string').map(key => [key, text(p[key])]));
   for (const key of ['isLive', 'isFinished']) if (typeof p[key] === 'boolean') payload[key] = p[key];
   for (const key of ['liveMinute', 'liveExtraMinute', 'sourceFixtureId', 'leagueId', 'homeTeamId', 'awayTeamId']) {

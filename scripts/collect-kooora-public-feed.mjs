@@ -1,7 +1,8 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fetchHtml, koooraTodayUrl, parseKoooraMatches, enrichKoooraRowsWithScheduleChannels } from '../secure-streaming/scripts/sync-matches-from-source.js';
+import { fetchHtml, koooraTodayUrl, parseKoooraMatches, enrichKoooraRowsWithScheduleChannels,
+  parseEnglishSourceTeamNames, attachEnglishSourceNames } from '../secure-streaming/scripts/sync-matches-from-source.js';
 import { publicMetadataRow } from '../site-data/public-snapshot.mjs';
 import { sourceMatchState } from '../shared/match-lifecycle.mjs';
 
@@ -17,7 +18,10 @@ function moroccoDateKey(offsetDays = 0, now = new Date()) {
 export async function writeKoooraSnapshot(rows, {
   outputPath = resolve(process.env.SITE_MATCHES_SNAPSHOT_FILE || 'site-data/generated/matches.json'), now = Date.now
 } = {}) {
-  const matches = rows.map(publicMetadataRow).filter(row => row.source === 'kooora' && row.active);
+  const checkedAt = new Date(now()).toISOString();
+  const matches = rows.map(row => publicMetadataRow({ ...row, payload: { ...row.payload, sourceCheckedAt: checkedAt,
+    ...(sourceMatchState(row.payload) === 'ended' ? { finishConfirmedAt: checkedAt } : { finishConfirmedAt: '' }) } }))
+    .filter(row => row.source === 'kooora' && row.active);
   if (!matches.length) throw new Error('Kooora returned no active matches; the previous published feed is preserved.');
   const at = now(), today = moroccoDateKey(0, new Date(at)), tomorrow = moroccoDateKey(1, new Date(at));
   let retained = 0;
@@ -53,6 +57,10 @@ export async function collectKoooraPublicFeed({
   fetch = fetchHtml,
   parse = parseKoooraMatches,
   enrich = enrichKoooraRowsWithScheduleChannels,
+  enrichNames = async rows => {
+    const teams = parseEnglishSourceTeamNames(await fetch('https://www.goal.com/en/live-scores'));
+    return attachEnglishSourceNames(rows, teams);
+  },
   write = writeKoooraSnapshot,
   now = new Date()
 } = {}) {
@@ -64,7 +72,10 @@ export async function collectKoooraPublicFeed({
   }
   if (!rows.length) throw new Error('Kooora returned no matches for today or tomorrow.');
   await enrich(rows);
-  const result = await write(rows);
+  let enrichedRows = rows;
+  try { enrichedRows = await enrichNames(rows); }
+  catch { console.warn(JSON.stringify({ event: 'kooora_bilingual_names_unavailable' })); }
+  const result = await write(enrichedRows);
   console.log(JSON.stringify({ event: 'kooora_public_feed_written', dates, matches: result.count, retained: result.retained || 0 }));
   return result;
 }
