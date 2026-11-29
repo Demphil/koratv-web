@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { matchDisplayState, preferMatchUpdate, frontendMatchState } from '../shared/match-lifecycle.mjs';
+import { normalizeWebsiteMatch, loadWebsiteMatchFeed } from '../shared/public-match-feed.mjs';
+
+const now = Date.parse('2026-11-29T20:00:00Z');
+const row = (status, observed = now) => ({ matchId: 'match-1', status,
+  scheduledAt: new Date(now - 60 * 60000).toISOString(), sourceCheckedAt: new Date(observed).toISOString() });
+
+test('the preparation window opens playback without inventing a live match status', () => {
+  const match = { ...row('NS'), scheduledAt: new Date(now + 15 * 60000).toISOString() };
+  assert.equal(frontendMatchState(match, 15), 'live');
+  assert.equal(matchDisplayState(match, now), 'upcoming');
+  assert.equal(matchDisplayState({ ...match, scheduledAt: new Date(now - 60000).toISOString() }, now), 'pending');
+});
+
+test('stale live observations do not remain live indefinitely and do not fabricate final results', () => {
+  assert.equal(matchDisplayState(row('LIVE'), now), 'live');
+  assert.equal(matchDisplayState(row('LIVE', now - 11 * 60000), now), 'pending');
+  assert.equal(matchDisplayState(row('FT', now - 11 * 60000), now), 'ended');
+});
+
+test('new source finals override richer stale live cards and cannot regress on a late older response', () => {
+  const live = { ...row('LIVE', now - 60000), sourceReady: true, resourceStatus: 'ASSIGNED', liveMinute: 90 };
+  const final = row('RESULT');
+  assert.equal(preferMatchUpdate(live, final), final);
+  assert.equal(preferMatchUpdate(final, live), final);
+  assert.equal(preferMatchUpdate(row('RESULT'), row('LIVE')).status, 'RESULT');
+});
+
+test('raw source status replaces contradictory cached summary flags', () => {
+  const match = normalizeWebsiteMatch({ ...row('LIVE'), home_team: 'Home', away_team: 'Away', isLive: true,
+    playbackState: 'live', payload: { status: 'RESULT', isLive: false, isFinished: true } });
+  assert.equal(match.status, 'RESULT'); assert.equal(match.isLive, false);
+  assert.equal(match.isFinished, true); assert.equal(match.playbackState, 'ended');
+});
+
+test('a newer mirror final beats a faster but older valid GitHub snapshot', async () => {
+  const body = (status, at) => ({ version: 1, generatedAt: new Date(at).toISOString(), matches: [{
+    source: 'kooora', id: 'match-1', home_team: 'Home', away_team: 'Away',
+    kickoff_time: new Date(now - 3600000).toISOString(), payload: { status } }] });
+  const matches = await loadWebsiteMatchFeed('https://stream-api.koratv.click', { now, force: true, metadataFallbackDelayMs: 0,
+    metadataOrigin: 'https://aws-stream.koratv.click', fetchImpl: async url => {
+      if (url.includes('view=selection')) return new Response('', { status: 503 });
+      if (url.startsWith('https://raw.githubusercontent.com/')) return Response.json(body('LIVE', now - 5 * 60000));
+      await new Promise(resolve => setTimeout(resolve, 30));
+      return Response.json(body('RESULT', now));
+    } });
+  assert.equal(matches[0].status, 'RESULT');
+});

@@ -57,3 +57,28 @@ export function frontendMatchState(match, diffMinutes) {
   }
   return match.playbackState === 'live' ? 'live' : 'upcoming';
 }
+
+export function matchObservationTime(match = {}) {
+  return Date.parse(match.sourceCheckedAt || match.payload?.sourceCheckedAt || match.updated_at
+    || match.snapshotGeneratedAt || '') || 0;
+}
+
+export function matchDisplayState(match = {}, now = Date.now()) {
+  const state = sourceMatchState(match);
+  if (state === 'ended' || state === 'unavailable') return state;
+  const observed = matchObservationTime(match);
+  const stale = match.awaitingSourceConfirmation === true || match.snapshotStale === true
+    || (observed > 0 && now - observed > 10 * 60_000);
+  if (state === 'live') return stale ? 'pending' : 'live';
+  const kickoff = Date.parse(match.scheduledAt || match.kickoff_time || '');
+  return Number.isFinite(kickoff) && kickoff <= now ? 'pending' : 'upcoming';
+}
+
+export function preferMatchUpdate(current, next) {
+  if (!current) return next;
+  const previousAt = matchObservationTime(current), nextAt = matchObservationTime(next);
+  if (previousAt && nextAt && previousAt !== nextAt) return nextAt > previousAt ? next : current;
+  const previousEnded = sourceMatchState(current) === 'ended', nextEnded = sourceMatchState(next) === 'ended';
+  if (previousEnded !== nextEnded) return nextEnded ? next : current;
+  return next;
+}

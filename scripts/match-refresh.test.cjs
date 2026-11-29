@@ -10,6 +10,7 @@ test('the exact kickoff boundary reorders the displayed snapshot without a netwo
   const snapshot = { today: [{ scheduledAt: new Date(now + 5000).toISOString() }], tomorrow: [] };
   let timer, renders = 0;
   const context = vm.createContext({
+    matchObservationTime: () => 0,
     displayedMatches: snapshot, matchBoundaryTimer: null, Date: { now: () => now }, document: { hidden: false },
     matchStartDate: match => new Date(match.scheduledAt), clearTimeout() {},
     setTimeout: (callback, delay) => { timer = { callback, delay }; return 1; },

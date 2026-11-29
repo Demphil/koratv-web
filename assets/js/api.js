@@ -1,6 +1,6 @@
-import { sourceMatchState, nextMoroccoMidnight } from '../../shared/match-lifecycle.mjs?v=20261004-day-retention';
+import { sourceMatchState, nextMoroccoMidnight, preferMatchUpdate } from '../../shared/match-lifecycle.mjs?v=20261129-fresh4';
 import { isEuropeanYouthLeague } from '../../shared/match-visibility.mjs?v=20261013-youth-exclusion';
-import { loadWebsiteMatchFeed, normalizeWebsiteMatch } from '../../shared/public-match-feed.mjs?v=20261129-confirmed2';
+import { loadWebsiteMatchFeed, normalizeWebsiteMatch, parsePublicMatchSnapshot } from '../../shared/public-match-feed.mjs?v=20261129-fresh4';
 
 // --- 1. Cache Configuration ---
 
@@ -186,7 +186,12 @@ async function getStagingMatches({ force = false } = {}) {
     stagingMatchesPending = true;
     const request = loadWebsiteMatchFeed(MATCHES_API_ORIGIN, { force, snapshotUrl: MATCHES_FEED_URL,
       metadataOrigin: 'https://aws-stream.koratv.click' })
-      .then(matches => matches.map(normalizeStagingMatch).filter(Boolean))
+      .then(matches => {
+        const previous = getCachedMatchSnapshot();
+        const cached = new Map([...previous.today, ...previous.tomorrow].map(row => [row.matchId, row]));
+        return matches.map(normalizeStagingMatch).filter(Boolean)
+          .map(row => preferMatchUpdate(cached.get(row.matchId), row));
+      })
       .then((matches) => {
         if (stagingMatchesPromise === request) stagingMatchesExpiresAt = Date.now() + CACHE_EXPIRY_MS;
         return matches;
@@ -242,6 +247,21 @@ export function getCachedMatchSnapshot() {
     today: rows.filter(match => getMoroccoDay(match.scheduledAt) === 'today'),
     tomorrow: rows.filter(match => getMoroccoDay(match.scheduledAt) === 'tomorrow')
   };
+}
+
+export function getInitialMatchSnapshot() {
+  const cached = getCachedMatchSnapshot();
+  try {
+    const element = document.getElementById('public-match-bootstrap');
+    if (!element || element.textContent.length > 4 * 1024 * 1024) return cached;
+    const rows = parsePublicMatchSnapshot(JSON.parse(element.textContent), { maxAgeMs: 48 * 3600000 })
+      .map(normalizeStagingMatch).filter(Boolean);
+    const merged = new Map(rows.map(row => [row.matchId, row]));
+    for (const row of [...cached.today, ...cached.tomorrow]) merged.set(row.matchId, preferMatchUpdate(merged.get(row.matchId), row));
+    return { fromBootstrap: true,
+      today: [...merged.values()].filter(row => getMoroccoDay(row.scheduledAt) === 'today'),
+      tomorrow: [...merged.values()].filter(row => getMoroccoDay(row.scheduledAt) === 'tomorrow') };
+  } catch { return cached; }
 }
 
 const HOME_TEAM_SELECTORS = [

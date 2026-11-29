@@ -15,6 +15,14 @@ const row = {
   providerToken: 'never-public'
 };
 
+test('scheduled publication preserves feed history instead of force-replacing its branch', async () => {
+  const workflow = await readFile(new URL('../.github/workflows/collect-kooora-feed.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /cron: "3-58\/5 \* \* \* \*"/);
+  assert.match(workflow, /git checkout --detach FETCH_HEAD/);
+  assert.match(workflow, /git push origin HEAD:public-match-feed/);
+  assert.doesNotMatch(workflow, /--orphan|push --force|git clean/);
+});
+
 test('collector reads yesterday, today and tomorrow so a live match can cross midnight', async () => {
   const calls = [];
   const result = await collectKoooraPublicFeed({

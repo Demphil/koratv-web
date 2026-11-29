@@ -42,7 +42,10 @@ test('no stale live label, guessed ending, HTML injection, or private payload is
   const html = prerenderHomepage(markup, [row], () => 'safe', new Date('2026-10-05T10:00:00Z'));
   assert.doesNotMatch(html, /SECRET_PROVIDER_URL|النتيجة النهائية/);
   const $ = load(html);
-  assert.equal($('script:not([type="module"])').length, 0);
+  assert.equal($('script:not([type="module"]):not([type="application/json"])').length, 0);
+  const bootstrap = JSON.parse($('#public-match-bootstrap').text());
+  assert.equal(bootstrap.matches[0].home_team, row.home_team);
+  assert.doesNotMatch($('#public-match-bootstrap').text(), /<script>|SECRET_PROVIDER_URL/);
   assert.equal($('#featured-matches img').length, 2);
   assert.equal($('#featured-matches .team-name').first().text(), row.home_team);
   assert.ok($('img').toArray().every(node => $(node).attr('onerror') === "this.onerror=null;this.src='/assets/images/default-logo.jpg';"));

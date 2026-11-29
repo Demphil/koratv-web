@@ -4,12 +4,13 @@ import {
   getTodayMatches,
   getTomorrowMatches,
   getCachedMatchSnapshot,
+  getInitialMatchSnapshot,
   getMoroccoWallClockNow,
   getMoroccoDay,
   getMoroccoDateKey,
   getNextMoroccoDayDelay
-} from './api.js?v=20261128-feedfailover1';
-import { frontendMatchState, sourceMatchState } from '../../shared/match-lifecycle.mjs?v=20261117-open30';
+} from './api.js?v=20261129-fresh4';
+import { frontendMatchState, sourceMatchState, matchDisplayState, preferMatchUpdate, matchObservationTime } from '../../shared/match-lifecycle.mjs?v=20261129-fresh4';
 
 const STREAM_API_ORIGIN = window.__MATCHES_API_ORIGIN__ || 'https://stream-api.koratv.click';
 const PLAYER_ORIGIN = 'https://fabor.sbs';
@@ -188,13 +189,14 @@ function renderMatch(match) {
   const selectedWindow = match.selectedForBroadcast === true && Number.isFinite(diffMins)
     && diffMins <= 30 && diffMins >= (sourceMatchState(match) === 'live' ? -1440 : -180) && sourceMatchState(match) !== 'unavailable';
   const lifecycleState = match.scheduleOnly === true && !selectedWindow ? 'upcoming' : frontendMatchState(match, diffMins);
+  const displayState = matchDisplayState(match);
   match = { ...match, playbackState: lifecycleState };
-  const isEnded = lifecycleState === 'ended';
-  const isLive = lifecycleState === 'live';
+  const isEnded = displayState === 'ended';
+  const isLive = displayState === 'live';
   const isPaused = match.broadcastPaused === true || match.resourceStatus === 'PAUSED';
   const isSoon = diffMins > 0 && diffMins <= 60; 
   const hasKnownSource = match.sourceAvailable === true || Boolean(match.channelName);
-  const canOpenSecurePlayer = match.selectedForBroadcast === true && (isLive || isPaused) && !isEnded && (match.scheduleOnly !== true || selectedWindow);
+  const canOpenSecurePlayer = match.selectedForBroadcast === true && (lifecycleState === 'live' || isPaused) && !isEnded && (match.scheduleOnly !== true || selectedWindow);
   const canOpenInformation = match.selectedForBroadcast !== true;
   const disabledReason = isEnded
     ? 'ended'
@@ -202,7 +204,7 @@ function renderMatch(match) {
       ? 'status_pending'
     : match.selectedForBroadcast !== true
       ? 'not_selected'
-    : !isLive
+    : lifecycleState !== 'live'
       ? 'upcoming'
       : !hasKnownSource
         ? 'channel_unavailable'
@@ -233,6 +235,8 @@ function renderMatch(match) {
       statusBadge = '<span class="live-badge ended">انتهت</span>';
       timeText = match.score && match.score !== 'VS' ? `<span class="live-score">${scoreMarkup(match.score)}</span>` : 'انتهت';
       matchStatusClass = 'is-ended';
+  } else if (displayState === 'pending') {
+      statusBadge = '<span class="live-badge soon">جار التحديث</span>';
   } else if (match.scheduleOnly === true && !selectedWindow) {
       statusBadge = '<span class="live-badge soon">الموعد</span>';
   } else if (isPaused) {
@@ -318,7 +322,10 @@ function dedupeMatches(matches) {
   for (const match of matches) {
     const key = matchCanonicalKey(match);
     const current = byKey.get(key);
-    if (!current || matchCompletenessScore(match) > matchCompletenessScore(current)) {
+    const preferred = preferMatchUpdate(current, match);
+    const sameAuthority = current && matchObservationTime(current) === matchObservationTime(match)
+      && sourceMatchState(current) === sourceMatchState(match);
+    if (!current || (preferred === match && (!sameAuthority || matchCompletenessScore(match) > matchCompletenessScore(current)))) {
       byKey.set(key, match);
     }
   }
@@ -374,6 +381,7 @@ function matchRenderSignature(match) {
     match.selectedForBroadcast === true,
     match.liveExtraMinute || 0,
     frontendMatchState(match, minutesUntilStart),
+    matchDisplayState(match), match.status || '', match.isLive, match.isFinished, match.awaitingSourceConfirmation,
     minutesUntilStart > 0 && minutesUntilStart <= 60,
     match.resourceStatus || '', match.broadcastPaused, match.sourceReady, match.sourceAvailable, match.channelName || '',
     match.homeTeam?.name || '', match.awayTeam?.name || '',
@@ -423,17 +431,13 @@ function renderSection(container, matches, message) {
 function compareBroadcastPriority(a, b, now = new Date()) {
   const start = match => matchStartDate(match)?.getTime() || 0;
   const phase = match => {
-    const state = sourceMatchState(match);
-    if (match.scheduleOnly === true && state !== 'ended') return 'upcoming';
-    if (['live', 'ended', 'unavailable'].includes(state)) return state;
-    const playback = frontendMatchState(match, (start(match) - now.getTime()) / 60000);
-    if (playback === 'ended') return 'ended';
-    return start(match) > now.getTime() ? 'upcoming' : playback;
+    return matchDisplayState(match, now.getTime());
   };
   const group = match => {
     const state = phase(match);
-    if (state === 'ended') return 5;
-    if (state === 'unavailable') return 4;
+    if (state === 'ended') return 6;
+    if (state === 'unavailable') return 5;
+    if (state === 'pending') return 4;
     if (state === 'live') return match.broadcastPaused === true || match.resourceStatus === 'PAUSED' ? 1 : 0;
     return start(match) <= now.getTime() + 60 * 60000 ? 2 : 3;
   };
@@ -457,7 +461,9 @@ function scheduleMatchBoundary() {
   const now = Date.now();
   const boundaries = [...displayedMatches.today, ...displayedMatches.tomorrow].flatMap(match => {
     const kickoff = matchStartDate(match)?.getTime();
-    return Number.isFinite(kickoff) ? [kickoff - 60 * 60000, kickoff - 30 * 60000, kickoff] : [];
+    const observed = matchObservationTime(match);
+    return Number.isFinite(kickoff) ? [kickoff - 60 * 60000, kickoff - 30 * 60000, kickoff,
+      ...(observed ? [observed + 10 * 60000 + 1] : [])] : [];
   }).filter(time => time > now);
   if (!boundaries.length) return;
   matchBoundaryTimer = setTimeout(() => {
@@ -495,18 +501,20 @@ function renderMatchCollections(rawTodayMatches, rawTomorrowMatches) {
   scheduleMatchBoundary();
 }
 
+let renderRequest = 0;
 async function loadAndRenderMatches(options = {}) {
+  const request = ++renderRequest;
   const [rawTodayMatches, rawTomorrowMatches] = await Promise.all([
     getTodayMatches({ ...options, throwOnError: true }),
     getTomorrowMatches({ ...options, throwOnError: true })
   ]);
 
-  renderMatchCollections(rawTodayMatches, rawTomorrowMatches);
+  if (request === renderRequest) renderMatchCollections(rawTodayMatches, rawTomorrowMatches);
 }
 
 function renderCachedMatchesImmediately() {
-  if (DOM.featuredContainer?.querySelector('[data-fixture-day], .match-card')) return false;
-  const snapshot = getCachedMatchSnapshot();
+  const snapshot = getInitialMatchSnapshot();
+  if (!snapshot.fromBootstrap && DOM.featuredContainer?.querySelector('[data-fixture-day], .match-card')) return false;
   if (!snapshot.today.length && !snapshot.tomorrow.length) return false;
   renderMatchCollections(snapshot.today, snapshot.tomorrow);
   return true;
@@ -517,7 +525,7 @@ window.refreshLiveMatches = () => loadAndRenderMatches({ force: true }).catch(er
 });
 
 function startLiveRefresh() {
-    let displayedDay = getMoroccoDateKey(), rolloverTimer;
+    let displayedDay = getMoroccoDateKey(), rolloverTimer, refreshTimer, updates, revision;
     const checkDayChange = () => {
         const nextDay = getMoroccoDateKey();
         if (nextDay === displayedDay) return false;
@@ -534,41 +542,37 @@ function startLiveRefresh() {
             scheduleRollover();
         }, getNextMoroccoDayDelay());
     };
-    scheduleRollover();
-    window.addEventListener('pagehide', () => { clearTimeout(rolloverTimer); clearTimeout(matchBoundaryTimer); });
-    window.addEventListener('pageshow', event => { if (event.persisted) {
-      checkDayChange(); scheduleRollover();
-      if (displayedMatches) renderMatchCollections(displayedMatches.today, displayedMatches.tomorrow);
-    } });
-    const updates = new EventSource(`${STREAM_API_ORIGIN}/api/broadcast-events`);
-    let revision;
-    updates.addEventListener('control', event => {
-        try {
-            const next = JSON.parse(event.data).revision;
-            if (revision !== undefined && next !== revision) window.refreshLiveMatches();
-            revision = next;
-        } catch {}
-    });
-    window.addEventListener('pagehide', () => updates.close(), { once: true });
-    setInterval(() => {
+    const refresh = () => {
         if (document.hidden) return;
         checkDayChange();
-        if (displayedMatches) {
-            renderMatchCollections(displayedMatches.today, displayedMatches.tomorrow);
-        }
-        loadAndRenderMatches({ force: true }).catch(error => {
-            console.warn('[MATCHES] live refresh failed:', error);
+        if (displayedMatches) renderMatchCollections(displayedMatches.today, displayedMatches.tomorrow);
+        loadAndRenderMatches({ force: true }).catch(error => console.warn('[MATCHES] live refresh failed:', error));
+    };
+    const startPolling = () => {
+        clearInterval(refreshTimer);
+        refreshTimer = setInterval(refresh, 30000);
+    };
+    const connectUpdates = () => {
+        updates?.close();
+        if (typeof EventSource !== 'function') return;
+        updates = new EventSource(`${STREAM_API_ORIGIN}/api/broadcast-events`);
+        updates.addEventListener('control', event => {
+            try {
+                const next = JSON.parse(event.data).revision;
+                if (revision !== undefined && next !== revision) window.refreshLiveMatches();
+                revision = next;
+            } catch {}
         });
-    }, 120000);
-
+    };
+    scheduleRollover(); startPolling(); connectUpdates();
+    window.addEventListener('pagehide', () => {
+        clearTimeout(rolloverTimer); clearTimeout(matchBoundaryTimer); clearInterval(refreshTimer); updates?.close();
+    });
+    window.addEventListener('pageshow', event => { if (event.persisted) {
+      checkDayChange(); scheduleRollover(); startPolling(); connectUpdates(); refresh();
+    } });
     document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) {
-            checkDayChange();
-            if (displayedMatches) renderMatchCollections(displayedMatches.today, displayedMatches.tomorrow);
-            loadAndRenderMatches({ force: true }).catch(error => {
-                console.warn('[MATCHES] resume refresh failed:', error);
-            });
-        }
+        if (!document.hidden) refresh();
     });
 }
 
@@ -613,7 +617,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const registerMatchState = setupTabs();
   setupSecurePlayerLinks();
     renderCachedMatchesImmediately();
-    loadAndRenderMatches().then(registerMatchState).catch(error => {
+    loadAndRenderMatches({ force: true }).then(registerMatchState).catch(error => {
         console.error("An error occurred while loading matches:", error);
         hideLoading();
     });

@@ -25,7 +25,7 @@ test('safe UI state is registered directly without synthetic clicks or copying a
   assert.match(news, /PublisherAdWindow\?\.register\('news'/);
   assert.match(news, /applyFilter\(saved.filter\)/);
   assert.match(matches, /PublisherAdWindow\?\.register\('matches'/);
-  assert.match(matches, /loadAndRenderMatches\(\).then\(registerMatchState\)/);
+  assert.match(matches, /loadAndRenderMatches\(\{ force: true \}\).then\(registerMatchState\)/);
   assert.doesNotMatch(news + matches, /dispatchEvent\(new MouseEvent|\.click\(\)/);
 });
 test('original direct-ad cooldown and noopener/noreferrer remain intact', () => {

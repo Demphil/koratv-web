@@ -28,9 +28,10 @@ export function normalizeWebsiteMatch(input = {}) {
     || homeName.trim().toLocaleLowerCase('ar') === awayName.trim().toLocaleLowerCase('ar')) return null;
   if (isEuropeanYouthLeague(row.league || payload.league)) return null;
 
-  const state = sourceMatchState({ ...payload, ...row, scheduledAt });
-  const isLive = row.isLive === true || payload.isLive === true || state === 'live';
-  const isFinished = payload.isFinished === true || state === 'ended';
+  const status = payload.status || row.status || '';
+  const state = sourceMatchState({ ...row, ...payload, status, scheduledAt });
+  const isLive = state === 'live';
+  const isFinished = state === 'ended';
   const isPaused = row.broadcastPaused === true || row.resourceStatus === 'PAUSED';
   const channelName = String(row.channelName || row.channel || payload.channel || '').trim();
   const homeValue = row.homeTeam ?? row.home_team;
@@ -46,7 +47,7 @@ export function normalizeWebsiteMatch(input = {}) {
     time: row.time || payload.time || '',
     score: row.score || payload.score || 'VS',
     league: row.league || payload.league || '',
-    status: row.status || payload.status || '',
+    status,
     isFinished,
     channelName,
     channel: channelName,
@@ -54,7 +55,7 @@ export function normalizeWebsiteMatch(input = {}) {
     broadcastPaused: isPaused,
     sourceReady: row.sourceReady === true && !isPaused,
     sourceAvailable: !isPaused && (row.sourceAvailable === true || Boolean(channelName)),
-    playbackState: row.playbackState || (isFinished ? 'ended' : isLive ? 'live' : ''),
+    playbackState: isFinished ? 'ended' : isLive ? 'live' : state === 'unavailable' ? 'upcoming' : row.playbackState || '',
     isLive,
     liveMinute: row.liveMinute ?? payload.liveMinute ?? null,
     liveExtraMinute: Math.max(0, Number(row.liveExtraMinute ?? payload.liveExtraMinute) || 0),
@@ -78,7 +79,7 @@ export function parsePublicMatchSnapshot(body, { now = Date.now(), maxAgeMs = MA
 
   return body.matches
     .filter(row => row?.active !== false && row?.source === 'kooora')
-    .map(normalizeWebsiteMatch)
+    .map(row => normalizeWebsiteMatch({ ...row, snapshotGeneratedAt: body.generatedAt }))
     .filter(Boolean);
 }
 
@@ -119,7 +120,7 @@ function readCachedFeedRef(fetchImpl, now) {
 }
 
 async function resolveImmutableSnapshotUrl(snapshotTarget, { fetchImpl, force, now, signal }) {
-  const cachedSha = readCachedFeedRef(fetchImpl, now);
+  const cachedSha = force ? '' : readCachedFeedRef(fetchImpl, now);
   if (cachedSha) return new URL(snapshotTarget.href.replace('/public-match-feed/', `/${cachedSha}/`));
 
   const response = await fetchImpl(FEED_REF_URL, {
@@ -148,7 +149,7 @@ async function fetchSnapshot(target, { fetchImpl, force, now, mutable = false, o
   });
   if (!response.ok) throw new Error(`Static match feed status ${response.status}`);
   const body = await response.json();
-  try { return parsePublicMatchSnapshot(body, { now }); }
+  try { return { matches: parsePublicMatchSnapshot(body, { now }), generatedAt: Date.parse(body.generatedAt) }; }
   catch (error) {
     if (onStaleSchedule) {
       try {
@@ -172,7 +173,7 @@ async function fetchSnapshot(target, { fetchImpl, force, now, mutable = false, o
   }
 }
 
-async function firstHealthySnapshot(primary, backup, controller, delayMs) {
+async function firstHealthySnapshot(primary, backup, controller, delayMs, now) {
   let timer, startBackup;
   const fallback = new Promise((resolve, reject) => {
     let started = false;
@@ -184,8 +185,20 @@ async function firstHealthySnapshot(primary, backup, controller, delayMs) {
     timer = setTimeout(startBackup, delayMs);
   });
   const preferred = primary().catch(error => { startBackup(); throw error; });
-  try { return await Promise.any([preferred, fallback]); }
-  finally { clearTimeout(timer); controller.abort(); }
+  let comparisonTimer;
+  try {
+    const first = await Promise.any([preferred, fallback]);
+    if (now - first.generatedAt <= 2 * 60_000) return first.matches;
+    startBackup();
+    const other = Promise.allSettled([preferred, fallback]).then(results => results
+      .filter(result => result.status === 'fulfilled').map(result => result.value)
+      .reduce((latest, candidate) => candidate.generatedAt > latest.generatedAt ? candidate : latest, first));
+    const latest = await Promise.race([other, new Promise(resolve => {
+      comparisonTimer = setTimeout(() => resolve(first), 200);
+    })]);
+    return latest.matches;
+  }
+  finally { clearTimeout(timer); clearTimeout(comparisonTimer); controller.abort(); }
 }
 
 export async function loadWebsiteMatchFeed(apiOrigin, {
@@ -222,7 +235,7 @@ export async function loadWebsiteMatchFeed(apiOrigin, {
   try {
     return await firstHealthySnapshot(githubSnapshot,
       () => fetchSnapshot(new URL('/site-metadata/matches.json', metadataBase), options), controller,
-      Math.max(0, Math.min(1000, Number(metadataFallbackDelayMs) || 0)));
+      Math.max(0, Math.min(1000, Number(metadataFallbackDelayMs) || 0)), now);
   } catch (error) {
     snapshotError = new Error((error.errors || [error]).map(item => item.message).join('; '));
   }

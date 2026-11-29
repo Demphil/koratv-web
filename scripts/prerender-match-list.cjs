@@ -59,6 +59,26 @@ function prerenderHomepage(html, rows, matchSlug, now = new Date()) {
     if (!cards.length || !$(selector).length) continue;
     $(selector).html(cards.join('\n')).attr('data-prerendered-day', today);
   }
+  $('#public-match-bootstrap').remove();
+  const bootstrap = rows.map(row => {
+    const payload = row.payload || {};
+    const safeLogo = value => {
+      try { const url = new URL(value); if (url.protocol === 'https:' && !url.username && !url.password) return url.href; } catch {}
+      return '';
+    };
+    return { id: row.id, match_id: row.match_id, source: 'kooora', active: row.active !== false,
+      home_team: row.home_team, away_team: row.away_team, league: row.league, kickoff_time: row.kickoff_time,
+      updated_at: row.updated_at, payload: Object.fromEntries(['status', 'score', 'isLive', 'isFinished', 'liveMinute',
+        'liveExtraMinute', 'homeLogo', 'awayLogo', 'sourceCheckedAt', 'finishConfirmedAt']
+        .filter(key => payload[key] !== undefined).map(key => [key, key.endsWith('Logo') ? safeLogo(payload[key]) : payload[key]])) };
+  });
+  const observed = Math.max(0, ...bootstrap.map(row => Date.parse(row.payload.sourceCheckedAt || row.updated_at || '') || 0));
+  const json = JSON.stringify({ version: 1, generatedAt: new Date(observed).toISOString(), matches: bootstrap })
+    .replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  if (bootstrap.length && Buffer.byteLength(json) <= 4 * 1024 * 1024) {
+    $('body').append($('<script>').attr({ id: 'public-match-bootstrap', type: 'application/json' }).text(json));
+  }
   return $.html();
 }
 

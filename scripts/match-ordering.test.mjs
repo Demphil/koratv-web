@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { frontendMatchState, sourceMatchState } from '../shared/match-lifecycle.mjs';
+import { frontendMatchState, sourceMatchState, matchDisplayState } from '../shared/match-lifecycle.mjs';
 
 const source = readFileSync(new URL('../assets/js/matches.js', import.meta.url), 'utf8');
 const block = source.slice(source.indexOf('function compareBroadcastPriority('), source.indexOf('let displayedMatches;'));
 const compare = vm.runInNewContext(`${block};compareBroadcastPriority`, {
-  frontendMatchState, sourceMatchState, matchStartDate: match => new Date(match.scheduledAt),
+  frontendMatchState, sourceMatchState, matchDisplayState, matchStartDate: match => new Date(match.scheduledAt),
 });
 const now = new Date('2026-11-17T20:00:00Z');
 const fixture = (id, minutes, fields = {}) => ({ id, scheduledAt: new Date(now.getTime() + minutes * 60000).toISOString(),
