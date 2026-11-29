@@ -10,6 +10,19 @@ export function createAppCacheClient({ origin, publicKey, cacheDir, now = Date.n
   const maxBytes = 8 * 1024 * 1024;
   const metrics = { cacheReads: 0, httpRequests: 0, providerRequests: 0 };
   const details = withDetails ? createSharedDetails({ origin, publicKey, cacheDir, now, fetchImpl, dailyLimit: detailDailyLimit }) : null;
+  const catalogs = new Map();
+  async function combined(date, refreshCatalog = false) {
+    const catalog = details ? await (refreshCatalog ? details.catalog(date) : details.cachedCatalog(date)) : null;
+    if (catalog) catalogs.set(date, catalog);
+    const rows = new Map((catalog?.fixtures || []).map(row => [row.fixture.id, row]));
+    const observedAt = Object.fromEntries((catalog?.fixtures || []).map(row => [row.fixture.id, catalog.checkedAt]));
+    if (memory && now() - memory.readAt >= 0 && now() - memory.readAt < 10 * 60000) {
+      for (const row of memory.rows.filter(row => row.fixture?.date?.slice(0, 10) === date)) {
+        rows.set(row.fixture.id, row); observedAt[row.fixture.id] = memory.readAt;
+      }
+    }
+    return rows.size ? { checkedAt: Math.max(catalog?.checkedAt || 0, memory?.readAt || 0), observedAt, fixtures: structuredClone([...rows.values()]) } : null;
+  }
   async function readMemory() {
     if (!memory) {
       try {
@@ -50,10 +63,16 @@ export function createAppCacheClient({ origin, publicKey, cacheDir, now = Date.n
   }
   return {
     mode: withDetails ? 'app-shared-details' : 'app-cache-only',
+    async warmCatalogs(dates) {
+      if (!details) return;
+      for (const date of [...new Set(dates)].slice(0, 3)) {
+        const catalog = await details.catalog(date);
+        if (catalog) catalogs.set(date, catalog);
+      }
+    },
     async cachedFixtures(date) {
       await readMemory();
-      if (!memory || now() - memory.readAt < 0 || now() - memory.readAt >= 10 * 60000) return null;
-      return { checkedAt: memory.readAt, fixtures: structuredClone(memory.rows.filter(row => row.fixture?.date?.slice(0, 10) === date)) };
+      return combined(date);
     },
     async request(path, params) {
       if (path !== '/fixtures' || Object.keys(params).some(key => !['id', 'date', 'timezone'].includes(key))) throw new Error('Cache-only request denied');
@@ -64,11 +83,13 @@ export function createAppCacheClient({ origin, publicKey, cacheDir, now = Date.n
       }
       const rows = memory?.rows || [];
       if (params.id) {
-        const matches = structuredClone(rows.filter(row => row.fixture.id === Number(params.id)));
+        const indexed = new Map([...catalogs.values()].flatMap(catalog => catalog.fixtures).map(row => [row.fixture.id, row]));
+        for (const row of rows) indexed.set(row.fixture.id, row);
+        const matches = structuredClone([...indexed.values()].filter(row => row.fixture.id === Number(params.id)));
         if (details) for (let index = 0; index < matches.length; index++) matches[index] = await details.enrich(matches[index]);
         return matches;
       }
-      if (params.date) return structuredClone(rows.filter(row => new Date(row.fixture.date).toISOString().slice(0, 10) === params.date));
+      if (params.date) return (await combined(params.date, true))?.fixtures || [];
       throw new Error('A bounded fixture selector is required');
     },
     quota: () => ({ ...metrics, ...(details ? { providerRequests: null, ...details.metrics() } : {}) }),

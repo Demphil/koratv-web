@@ -30,6 +30,15 @@ export async function writeKoooraSnapshot(rows, {
     const previous = bytes.length <= 4 * 1024 * 1024 ? JSON.parse(bytes.toString('utf8')) : null;
     const age = at - Date.parse(previous?.generatedAt || '');
     if (previous?.version === 1 && Array.isArray(previous.matches) && previous.matches.length <= 5000 && age >= 0 && age <= 48 * 3600000) {
+      const prior = new Map(previous.matches.map(row => [row.match_id, row]));
+      for (const row of matches) for (const side of ['home', 'away']) {
+        const old = prior.get(row.match_id)?.payload;
+        if (!row.payload[`${side}TeamEnglish`] && old?.[`${side}TeamEnglish`]
+          && row.payload[`${side}SourceTeamId`] && row.payload[`${side}SourceTeamId`] === old[`${side}SourceTeamId`]) {
+          row.payload[`${side}TeamEnglish`] = old[`${side}TeamEnglish`];
+          if (old[`${side}TeamEnglishAliases`]) row.payload[`${side}TeamEnglishAliases`] = old[`${side}TeamEnglishAliases`];
+        }
+      }
       const seen = new Set(rows.filter(row => row.source === 'kooora').map(row => row.match_id));
       for (const input of previous.matches) {
         const kickoff = Date.parse(input.kickoff_time);
@@ -57,8 +66,14 @@ export async function collectKoooraPublicFeed({
   fetch = fetchHtml,
   parse = parseKoooraMatches,
   enrich = enrichKoooraRowsWithScheduleChannels,
-  enrichNames = async rows => {
-    const teams = parseEnglishSourceTeamNames(await fetch('https://www.goal.com/en/live-scores'));
+  enrichNames = async (rows, { dates, today }) => {
+    const teams = new Map();
+    for (const date of dates) {
+      const path = date < today ? `/en/results/${date}` : date > today ? `/en/fixtures/${date}` : '/en/live-scores';
+      try {
+        for (const [id, names] of parseEnglishSourceTeamNames(await fetch('https://www.goal.com' + path))) teams.set(id, names);
+      } catch { console.warn(JSON.stringify({ event: 'kooora_bilingual_date_unavailable', date })); }
+    }
     return attachEnglishSourceNames(rows, teams);
   },
   write = writeKoooraSnapshot,
@@ -73,7 +88,7 @@ export async function collectKoooraPublicFeed({
   if (!rows.length) throw new Error('Kooora returned no matches for today or tomorrow.');
   await enrich(rows);
   let enrichedRows = rows;
-  try { enrichedRows = await enrichNames(rows); }
+  try { enrichedRows = await enrichNames(rows, { dates, today: moroccoDateKey(0, now) }); }
   catch { console.warn(JSON.stringify({ event: 'kooora_bilingual_names_unavailable' })); }
   const result = await write(enrichedRows);
   console.log(JSON.stringify({ event: 'kooora_public_feed_written', dates, matches: result.count, retained: result.retained || 0 }));

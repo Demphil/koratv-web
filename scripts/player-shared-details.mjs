@@ -88,11 +88,63 @@ export function createSharedDetails({ origin, publicKey, cacheDir, fetchImpl = f
     }
     return result;
   }
+  function catalogRows(value) {
+    if (!Array.isArray(value) || value.length > 1000) throw Error('Invalid shared fixture catalog');
+    const text = (value, length = 160) => typeof value === 'string' ? value.slice(0, length) : '';
+    return value.filter(row => Number.isSafeInteger(row?.fixture?.id) && row.fixture.id > 0
+      && Number.isFinite(Date.parse(row.fixture.date)) && Number.isSafeInteger(row.teams?.home?.id)
+      && Number.isSafeInteger(row.teams?.away?.id) && row.teams.home.id > 0 && row.teams.away.id > 0
+      && (!row.source || row.source === 'api-football')).map(row => ({
+      fixture: { id: row.fixture.id, date: row.fixture.date,
+        status: { short: text(row.fixture.status?.short, 16), elapsed: row.fixture.status?.elapsed ?? null, extra: row.fixture.status?.extra ?? null },
+        referee: text(row.fixture.referee), venue: { name: text(row.fixture.venue?.name), city: text(row.fixture.venue?.city) } },
+      teams: Object.fromEntries(['home', 'away'].map(side => [side, { id: row.teams[side].id,
+        name: text(row.teams[side].name), logo: text(row.teams[side].logo, 1024) }])),
+      league: { id: row.league?.id, name: text(row.league?.name), country: text(row.league?.country), season: row.league?.season },
+      goals: { home: row.goals?.home ?? null, away: row.goals?.away ?? null },
+    }));
+  }
+  async function catalog(date, cachedOnly = false) {
+    await load();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw Error('Invalid catalog date');
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Casablanca', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now());
+    if (Math.abs(Date.parse(date) - Date.parse(today)) > 86400000) return null;
+    const key = 'catalog:' + date, saved = state.records[key];
+    const retained = saved?.identity === date && saved.rows ? { checkedAt: saved.checkedAt, fixtures: catalogRows(saved.rows) } : null;
+    if (cachedOnly || saved?.nextAt > now() || state.blockedUntil > now() || state.attempts >= limit || now() >= deadline) return retained;
+    state.attempts++; metrics.detailHttpRequests++; metrics.detailBudgetRemaining = Math.max(0, limit - state.attempts);
+    await save();
+    try {
+      const response = await fetchImpl(origin + '/functions/v1/sports', { method: 'POST', redirect: 'error',
+        headers: { apikey: publicKey, Authorization: `Bearer ${publicKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ resource: 'fixtures', params: { date, timezone: 'Africa/Casablanca' } }),
+        signal: AbortSignal.timeout(Math.max(1, Math.min(8000, deadline - now()))) });
+      if (!response.ok) {
+        await response.body?.cancel();
+        if ([403, 429].includes(response.status)) state.blockedUntil = now() + 15 * 60000;
+        throw Error('Shared fixture catalog unavailable');
+      }
+      const chunks = []; let size = 0;
+      for await (const chunk of response.body) {
+        size += chunk.byteLength; if (size > 8 * 1024 * 1024) throw Error('Catalog response exceeds size limit'); chunks.push(chunk);
+      }
+      const rows = catalogRows(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      state.records[key] = { identity: date, rows, checkedAt: now(), nextAt: now() + 6 * 3600000 };
+    } catch {
+      metrics.detailErrors++;
+      state.records[key] = { identity: date, rows: retained?.fixtures || [], checkedAt: retained?.checkedAt || now(), nextAt: now() + 15 * 60000 };
+    }
+    await save();
+    return { checkedAt: state.records[key].checkedAt, fixtures: structuredClone(state.records[key].rows) };
+  }
+  const serialize = task => {
+    const work = (pending || Promise.resolve()).then(task);
+    pending = work.catch(() => {}); return work;
+  };
   return {
-    enrich(row) {
-      const work = (pending || Promise.resolve()).then(() => enrich(row));
-      pending = work.catch(() => {}); return work;
-    },
+    enrich: row => serialize(() => enrich(row)),
+    catalog: date => serialize(() => catalog(date)),
+    cachedCatalog: date => serialize(() => catalog(date, true)),
     metrics: () => ({ ...metrics }),
   };
 }

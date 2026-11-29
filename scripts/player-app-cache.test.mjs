@@ -55,3 +55,28 @@ test('an oversized or unavailable shared summary is requested once per cooldown,
     assert.equal(calls, 2);
   } finally { await rm(cacheDir, { recursive: true, force: true }); }
 });
+
+test('the shared dated catalog includes upcoming games omitted by liveFixtures and reuses the persisted budget', async () => {
+  const cacheDir = await mkdtemp(join(tmpdir(), 'player-app-catalog-'));
+  const now = Date.parse('2026-11-29T16:00:00Z'), calls = [];
+  const future = { fixture: { id: 555, date: '2026-11-29T20:00:00Z', status: { short: 'NS' } },
+    league: { id: 140, name: 'La Liga' }, teams: { home: { id: 1, name: 'Home' }, away: { id: 2, name: 'Away' } }, goals: { home: null, away: null } };
+  const options = { origin: 'https://api.korascoreai.com', publicKey: 'test-public-key', cacheDir, withDetails: true,
+    detailDailyLimit: 1, now: () => now, fetchImpl: async (_url, init) => {
+      const body = JSON.parse(init.body); calls.push(body);
+      if (body.resource === 'liveFixtures') return Response.json([]);
+      assert.equal(body.resource, 'fixtures'); assert.equal(body.params.timezone, 'Africa/Casablanca');
+      return Response.json([future]);
+    } };
+  try {
+    const first = createAppCacheClient(options);
+    assert.equal((await first.request('/fixtures', { date: '2026-11-29' }))[0].fixture.id, 555);
+    assert.equal((await first.request('/fixtures', { id: 555 }))[0].fixture.id, 555);
+    assert.equal(first.quota().detailBudgetRemaining, 0);
+    const restarted = createAppCacheClient(options);
+    assert.equal((await restarted.cachedFixtures('2026-11-29')).fixtures[0].fixture.id, 555);
+    assert.equal((await restarted.request('/fixtures', { date: '2026-11-30' })).length, 0);
+    assert.equal(calls.filter(c => c.resource === 'fixtures').length, 1);
+    assert.equal(calls.length, 2);
+  } finally { await rm(cacheDir, { recursive: true, force: true }); }
+});

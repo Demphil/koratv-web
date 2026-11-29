@@ -51,6 +51,24 @@ test('collector keeps bilingual team identities and confirms only explicitly fin
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
+test('bilingual lookup follows the source result and fixture calendars for yesterday and tomorrow', async () => {
+  const calls = [];
+  const result = await collectKoooraPublicFeed({ now: new Date('2026-11-29T12:00:00Z'),
+    fetch: async url => {
+      calls.push(url);
+      return url.includes('goal.com') ? '<script id="__NEXT_DATA__" type="application/json">' + JSON.stringify({ props: { pageProps: {
+        content: { liveScores: [{ matches: [{ teamA: { id: 'source-home', name: 'English Home' }, teamB: { id: 'source-away', name: 'English Away' } }] }] }
+      } } }) + '</script>' : '<html>kooora</html>';
+    }, parse: () => [{ ...row, payload: { ...row.payload, homeSourceTeamId: 'source-home', awaySourceTeamId: 'source-away' } }],
+    enrich: async () => {}, write: async rows => {
+      assert.ok(rows.every(row => row.payload.homeTeamEnglish === 'English Home' && row.payload.awayTeamEnglish === 'English Away'));
+      return { count: rows.length };
+    } });
+  assert.equal(result.count, 3);
+  assert.ok(calls.includes('https://www.goal.com/en/results/2026-11-28'));
+  assert.ok(calls.includes('https://www.goal.com/en/fixtures/2026-11-30'));
+});
+
 test('a partial day response preserves missing current-day cards while fresh results replace old ones', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'kooora-pages-feed-'));
   const outputPath = join(directory, 'matches.json'), at = Date.parse('2026-11-16T21:00:00Z');

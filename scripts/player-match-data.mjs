@@ -21,7 +21,10 @@ const aliases = new Map([
   ['ريال بيتيس', ['Real Betis', 'Betis']], ['رايو فاليكانو', ['Rayo Vallecano']],
   ['كولن', ['FC Koln', 'FC Köln', '1. FC Köln']], ['إيلفيرسبيرج', ['SV Elversberg', 'Elversberg']],
   ['هامبورج', ['Hamburger SV', 'Hamburg']], ['بايرن ميونخ', ['Bayern Munich', 'Bayern München']],
-  ['الحزم', ['Al Hazm', 'Al-Hazm']], ['النصر', ['Al Nassr', 'Al-Nassr']]
+  ['الحزم', ['Al Hazm', 'Al-Hazm']], ['النصر', ['Al Nassr', 'Al-Nassr']],
+  ['برايتون', ['Brighton', 'Brighton & Hove Albion']],
+  ['بيترو أتلتيكو', ['Petro Atletico', 'Petro de Luanda']],
+  ['بريميرو دي أوجوستو', ['Primeiro de Agosto', '1º de Agosto']]
 ]);
 const text = (value, max = 160) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const number = value => value != null && Number.isFinite(Number(value)) ? Number(value) : null;
@@ -168,7 +171,7 @@ export async function refreshMatchData({ snapshot, state = {}, client = null, no
         if (entry?.fixture?.fixture?.id === found.fixture.fixture.id) {
           for (const field of ['lineups', 'statistics', 'events']) if (!found.fixture[field]?.length && entry.fixture[field]?.length) found.fixture[field] = entry.fixture[field];
         }
-        entry = state.entries[id] = { ...entry, ...found, checkedAt: summary.checkedAt,
+        entry = state.entries[id] = { ...entry, ...found, checkedAt: summary.observedAt?.[found.fixture.fixture.id] || summary.checkedAt,
           sourceMode: client.mode, final: Boolean(entry?.final) && sourceMatchState({ status: found.fixture.fixture.status?.short }) === 'ended' };
       }
     }
@@ -253,6 +256,8 @@ async function main() {
   try { informationDemand = await readInformationDemand('/var/lib/koratv-admin/match-information-demand.json'); } catch {}
   const detailIds = [...new Set([...selection.matches, ...informationDemand.map(row => row.id)])];
   const selectedIds = [...new Set([...selection.matches, ...schedule.matches.filter(row => row.source === 'kooora').map(row => row.match_id || row.id)])];
+  if (client?.warmCatalogs) await client.warmCatalogs(schedule.matches.filter(row => row.source === 'kooora')
+    .map(row => row.kickoff_time?.slice(0, 10)).filter(Boolean));
   const result = await refreshMatchData({ snapshot: schedule, state, client, selectedIds, detailIds });
   result.publicData.supportNetwork = await readAdNetworkHealth();
   await atomicJson(join(directory, 'state.json'), result.state, 0o600);
