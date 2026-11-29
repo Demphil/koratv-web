@@ -98,6 +98,21 @@ test('source English aliases survive local aliases and require both teams with t
   assert.equal(resolveFixture(input, [{ ...fixture, teams: { ...fixture.teams, away: { id: 99, name: 'Other Club' } } }]), null);
 });
 
+test('club prefixes, accents and founding years normalize without confusing opponents or team orientation', () => {
+  for (const [home, away, apiHome, apiAway] of [
+    ['Freiburg', 'RB Leipzig', 'SC Freiburg', 'RB Leipzig'],
+    ['Hoffenheim', 'Augsburg', '1899 Hoffenheim', 'FC Augsburg'],
+    ['Deportivo de A Coruna', 'Barcelona', 'Deportivo La Coruña', 'Barcelona'],
+    ['Fulham', 'AFC Bournemouth', 'Fulham', 'Bournemouth']
+  ]) {
+    const source = { ...row, home_team: 'اسم عربي', away_team: 'اسم آخر', payload: { homeTeamEnglish: home, awayTeamEnglish: away } };
+    const api = { ...fixture, teams: { home: { id: 1, name: apiHome }, away: { id: 2, name: apiAway } } };
+    assert.equal(resolveFixture(source, [api])?.reverse, false, home);
+    assert.equal(resolveFixture(source, [{ ...api, league: { name: 'U19 League' } }]), null);
+    assert.equal(resolveFixture(source, [{ ...api, teams: { ...api.teams, away: { id: 3, name: 'Another Club' } } }]), null);
+  }
+});
+
 test('API-Football cannot end playback before Kooora confirms the final status', async () => {
   const apiFinal = { ...fixture, fixture: { ...fixture.fixture, status: { short: 'FT' } } };
   const client = { mode: 'app-shared-details', request: async () => [apiFinal] };
@@ -108,6 +123,16 @@ test('API-Football cannot end playback before Kooora confirms the final status',
   const ended = await refreshMatchData({ snapshot: snapshot(now, [endedRow]), now, client });
   assert.equal(ended.publicData.matches[publicMatchId(row.match_id)].playbackState, 'ended');
   assert.equal(ended.publicData.matches[publicMatchId(row.match_id)].finishConfirmedBy, 'kooora');
+});
+
+test('fresh local shared summaries recover metadata during HTTP backoff without spending detail quota', async () => {
+  let calls = 0;
+  const client = { mode: 'app-shared-details', cachedFixtures: async () => ({ checkedAt: now, fixtures: [fixture] }),
+    request: async () => { calls++; throw Error('HTTP remains blocked'); } };
+  const result = await refreshMatchData({ snapshot: snapshot(), now, client, state: { failures: { [row.match_id]: now + 15 * 60000 } } });
+  assert.equal(calls, 0);
+  assert.equal(result.publicData.matches[publicMatchId(row.match_id)].dataSource, 'api-football');
+  assert.equal(result.publicData.matches[publicMatchId(row.match_id)].lineups.length, 1);
 });
 
 test('one lookup and one bundled detail request serve subsequent worker runs without viewer-triggered calls', async () => {

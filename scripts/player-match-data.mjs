@@ -37,16 +37,37 @@ function names(row, side) {
     .filter(name => typeof name === 'string').map(name => teamIdentity(name, row));
 }
 
+function clubName(value) {
+  if (typeof value !== 'string' || !/[a-z]/i.test(value) || /[\u0600-\u06ff]/.test(value)) return '';
+  const words = value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/);
+  return words.filter(word => !['fc', 'cf', 'sc', 'afc', 'ac', 'as', 'club', 'de', 'la', 'a'].includes(word)
+    && !/^(?:18|19|20)\d{2}$/.test(word)).join(' ');
+}
+
+function canonicalRow(row) {
+  const variants = side => [...new Set([row[`${side}_team`], row.payload?.[`${side}TeamEnglish`],
+    ...(row.payload?.[`${side}TeamEnglishAliases`] || [])].map(clubName).filter(Boolean))];
+  const home = variants('home'), away = variants('away');
+  return { ...row, home_team: home[0] || row.home_team, away_team: away[0] || row.away_team,
+    payload: { homeTeamEnglishAliases: home, awayTeamEnglishAliases: away } };
+}
+
 export function resolveFixture(row, fixtures) {
   const enriched = { ...row, payload: { ...row.payload,
     homeTeamEnglishAliases: [...new Set([...(row.payload?.homeTeamEnglishAliases || []), ...(aliases.get(row.home_team) || [])])],
     awayTeamEnglishAliases: [...new Set([...(row.payload?.awayTeamEnglishAliases || []), ...(aliases.get(row.away_team) || [])])] } };
-  const matches = fixtures.filter(item => Number.isSafeInteger(item?.fixture?.id) && item.fixture.id > 0 && sameFixture(enriched, {
-    home_team: item.teams?.home?.name, away_team: item.teams?.away?.name,
-    kickoff_time: item.fixture.date, league: item.league?.name, payload: {}
-  }));
+  const canonical = canonicalRow(enriched);
+  const matches = fixtures.filter(item => {
+    if (!Number.isSafeInteger(item?.fixture?.id) || item.fixture.id <= 0) return false;
+    const candidate = { home_team: item.teams?.home?.name, away_team: item.teams?.away?.name,
+      kickoff_time: item.fixture.date, league: item.league?.name, payload: {} };
+    return sameFixture(enriched, candidate) || sameFixture(canonical, canonicalRow(candidate));
+  });
   if (matches.length !== 1) return null;
-  return { fixture: matches[0], reverse: !names(row, 'home').includes(teamIdentity(matches[0].teams.home.name, row)) };
+  const apiHome = matches[0].teams.home.name;
+  const reverse = !names(row, 'home').includes(teamIdentity(apiHome, row))
+    && ![canonical.home_team, ...(canonical.payload.homeTeamEnglishAliases || [])].includes(clubName(apiHome));
+  return { fixture: matches[0], reverse };
 }
 
 function baseMatch(row, generatedAt, now) {
@@ -133,13 +154,25 @@ export async function refreshMatchData({ snapshot, state = {}, client = null, no
     && Number.isFinite(Date.parse(row.kickoff_time)) && Math.abs(now - Date.parse(row.kickoff_time)) <= 48 * 60 * MINUTE));
   const rows = Object.values(state.selectedRows).sort((a, b) => (priority.get(a.match_id) ?? Infinity) - (priority.get(b.match_id) ?? Infinity));
   const output = {}, diagnostics = { selected: rows.length, apiConfigured: Boolean(client), matched: 0, errors: 0 };
+  const localSummaries = new Map();
   for (const row of rows) {
     const id = row.match_id, kickoff = Date.parse(row.kickoff_time), day = new Date(kickoff).toISOString().slice(0, 10);
     const contextAt = Date.parse(row.scheduleSnapshotAt) || generatedAt;
     let entry = state.entries[id];
     const inWindow = now >= kickoff - 6 * 60 * MINUTE && now <= kickoff + 24 * 60 * MINUTE;
-    const failureExpired = !(state.failures[id] > now);
     const shared = client?.mode?.startsWith('app-');
+    if (shared && client.cachedFixtures) {
+      if (!localSummaries.has(day)) localSummaries.set(day, await client.cachedFixtures(day));
+      const summary = localSummaries.get(day), found = summary && resolveFixture(row, summary.fixtures);
+      if (found && (!entry || summary.checkedAt > entry.checkedAt)) {
+        if (entry?.fixture?.fixture?.id === found.fixture.fixture.id) {
+          for (const field of ['lineups', 'statistics', 'events']) if (!found.fixture[field]?.length && entry.fixture[field]?.length) found.fixture[field] = entry.fixture[field];
+        }
+        entry = state.entries[id] = { ...entry, ...found, checkedAt: summary.checkedAt,
+          sourceMode: client.mode, final: Boolean(entry?.final) && sourceMatchState({ status: found.fixture.fixture.status?.short }) === 'ended' };
+      }
+    }
+    const failureExpired = !(state.failures[id] > now);
     const incompleteFinal = shared && entry?.final && now - kickoff <= 6 * 60 * MINUTE
       && ['statistics', 'lineups', 'events'].some(field => !Array.isArray(entry.fixture[field]))
       && now - entry.checkedAt >= 30 * MINUTE;

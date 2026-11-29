@@ -10,7 +10,7 @@ export function createAppCacheClient({ origin, publicKey, cacheDir, now = Date.n
   const maxBytes = 8 * 1024 * 1024;
   const metrics = { cacheReads: 0, httpRequests: 0, providerRequests: 0 };
   const details = withDetails ? createSharedDetails({ origin, publicKey, cacheDir, now, fetchImpl, dailyLimit: detailDailyLimit }) : null;
-  async function load() {
+  async function readMemory() {
     if (!memory) {
       try {
         const bytes = await readFile(filename);
@@ -20,6 +20,10 @@ export function createAppCacheClient({ origin, publicKey, cacheDir, now = Date.n
       }
       catch (error) { if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error; }
     }
+    return memory;
+  }
+  async function load() {
+    await readMemory();
     if (memory && now() - memory.readAt >= 0 && now() - memory.readAt < 10 * 60000) { metrics.cacheReads++; return memory.rows; }
     if (failedUntil > now()) throw lastError;
     metrics.httpRequests++;
@@ -46,6 +50,11 @@ export function createAppCacheClient({ origin, publicKey, cacheDir, now = Date.n
   }
   return {
     mode: withDetails ? 'app-shared-details' : 'app-cache-only',
+    async cachedFixtures(date) {
+      await readMemory();
+      if (!memory || now() - memory.readAt < 0 || now() - memory.readAt >= 10 * 60000) return null;
+      return { checkedAt: memory.readAt, fixtures: structuredClone(memory.rows.filter(row => row.fixture?.date?.slice(0, 10) === date)) };
+    },
     async request(path, params) {
       if (path !== '/fixtures' || Object.keys(params).some(key => !['id', 'date', 'timezone'].includes(key))) throw new Error('Cache-only request denied');
       if (pending) await pending;
