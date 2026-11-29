@@ -155,6 +155,10 @@ async function fetchSnapshot(target, { fetchImpl, force, now, mutable = false, o
         const rows = parsePublicMatchSnapshot(body, { now, maxAgeMs: MAX_SCHEDULE_AGE_MS });
         const matches = rows.map(row => sourceMatchState(row) === 'ended'
           ? { ...row, snapshotStale: true, sourceReady: false }
+          : sourceMatchState(row) === 'live' && now - Date.parse(row.scheduledAt) < 6 * 3600000
+            ? { ...row, snapshotStale: true, awaitingSourceConfirmation: true, score: 'VS', liveMinute: null, liveExtraMinute: 0,
+              yellowCards: null, redCards: null, goals: [], payload: { ...row.payload, score: 'VS', liveMinute: null,
+                liveExtraMinute: 0, yellowCards: null, redCards: null, goals: [], events: [], statistics: [] } }
           : { ...row, snapshotStale: true, scheduleOnly: true, status: 'FIXTURE', playbackState: 'upcoming',
             isLive: false, isFinished: false, broadcastPaused: false, resourceStatus: undefined,
             sourceReady: false, sourceAvailable: false, score: 'VS', liveMinute: null, liveExtraMinute: 0,

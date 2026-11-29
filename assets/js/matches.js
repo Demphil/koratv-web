@@ -79,6 +79,7 @@ function matchStartDate(match) {
 }
 
 function liveMinuteText(match, matchDate) {
+  if (match.awaitingSourceConfirmation) return 'جار التحديث';
   const explicit = match.liveMinute == null ? NaN : Number(match.liveMinute);
   const extra = Math.max(0, Number(match.liveExtraMinute) || 0);
   return Number.isFinite(explicit) && explicit >= 0 ? `${Math.round(explicit)}${extra ? `+${extra}` : ''}'` : 'مباشر';
@@ -185,7 +186,7 @@ function renderMatch(match) {
   }
 
   const selectedWindow = match.selectedForBroadcast === true && Number.isFinite(diffMins)
-    && diffMins <= 30 && diffMins >= -180 && sourceMatchState(match) !== 'unavailable';
+    && diffMins <= 30 && diffMins >= (sourceMatchState(match) === 'live' ? -1440 : -180) && sourceMatchState(match) !== 'unavailable';
   const lifecycleState = match.scheduleOnly === true && !selectedWindow ? 'upcoming' : frontendMatchState(match, diffMins);
   match = { ...match, playbackState: lifecycleState };
   const isEnded = lifecycleState === 'ended';
@@ -242,7 +243,7 @@ function renderMatch(match) {
       timeText = '<span class="soon-text-blink">تبدأ قريباً</span>';
       statusBadge = '<span class="live-badge soon">قريباً</span>';
   } else if (isLive) {
-      statusBadge = '<span class="live-badge live">جارية</span>';
+      statusBadge = match.awaitingSourceConfirmation ? '<span class="live-badge soon">جار التحديث</span>' : '<span class="live-badge live">جارية</span>';
       matchStatusClass = 'is-live';
       if (match.score && match.score.includes('-')) {
           timeText = `<span class="live-score">${scoreMarkup(match.score)}</span>`;

@@ -200,9 +200,9 @@ test('a delayed feed preserves the schedule and confirmed results when every fre
     return new Response('', { status: 503 });
   } });
   const live = matches.find(row => row.matchId === 'stale-live'), ended = matches.find(row => row.matchId === 'ended');
-  assert.equal(live.scheduleOnly, true); assert.equal(live.status, 'FIXTURE'); assert.equal(live.isLive, false);
-  assert.equal(live.playbackState, 'upcoming'); assert.equal(live.score, 'VS'); assert.equal(live.liveMinute, null);
-  assert.equal(normalizeWebsiteMatch(live).isLive, false);
+  assert.equal(live.awaitingSourceConfirmation, true); assert.equal(live.status, 'LIVE'); assert.equal(live.isLive, true);
+  assert.equal(live.playbackState, 'live'); assert.equal(live.score, 'VS'); assert.equal(live.liveMinute, null);
+  assert.equal(normalizeWebsiteMatch(live).isLive, true);
   assert.equal(live.homeTeam.logo, 'https://cdn.example/home.png');
   assert.equal(ended.status, 'RESULT'); assert.equal(ended.score, '2 - 1'); assert.equal(ended.sourceReady, false);
 });
