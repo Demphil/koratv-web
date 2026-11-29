@@ -7,6 +7,7 @@ import { SELECTED_BROADCAST_IDS, validateBroadcastSelection } from '../shared/br
 import { publicMatchId } from '../shared/public-match-id.mjs';
 import { sameFixture, teamIdentity } from '../shared/match-broadcasts.mjs';
 import { sourceMatchState } from '../shared/match-lifecycle.mjs';
+import { normalizeTeamName } from '../shared/league-whitelist.mjs';
 import { createAppCacheClient } from './player-app-cache.mjs';
 import { readAdNetworkHealth } from './player-ad-health.mjs';
 import { readInformationDemand } from './player-information-demand.mjs';
@@ -26,6 +27,8 @@ const aliases = new Map([
   ['بيترو أتلتيكو', ['Petro Atletico', 'Petro de Luanda']],
   ['بريميرو دي أوجوستو', ['Primeiro de Agosto', '1º de Agosto']]
 ]);
+const normalizedAliases = new Map([...aliases].map(([name, values]) => [normalizeTeamName(name), values]));
+const aliasesFor = name => normalizedAliases.get(normalizeTeamName(name)) || [];
 const text = (value, max = 160) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const number = value => value != null && Number.isFinite(Number(value)) ? Number(value) : null;
 const imageHosts = new Set(['cdn.sportfeeds.io', 'media.api-sports.io', 'media-1.api-sports.io', 'media-2.api-sports.io', 'media-3.api-sports.io']);
@@ -36,7 +39,7 @@ export function safeImage(value) {
 
 function names(row, side) {
   return [row[`${side}_team`], row.payload?.[`${side}TeamEnglish`],
-    ...(row.payload?.[`${side}TeamEnglishAliases`] || []), ...(aliases.get(row[`${side}_team`]) || [])]
+    ...(row.payload?.[`${side}TeamEnglishAliases`] || []), ...aliasesFor(row[`${side}_team`])]
     .filter(name => typeof name === 'string').map(name => teamIdentity(name, row));
 }
 
@@ -57,8 +60,8 @@ function canonicalRow(row) {
 
 export function resolveFixture(row, fixtures) {
   const enriched = { ...row, payload: { ...row.payload,
-    homeTeamEnglishAliases: [...new Set([...(row.payload?.homeTeamEnglishAliases || []), ...(aliases.get(row.home_team) || [])])],
-    awayTeamEnglishAliases: [...new Set([...(row.payload?.awayTeamEnglishAliases || []), ...(aliases.get(row.away_team) || [])])] } };
+    homeTeamEnglishAliases: [...new Set([...(row.payload?.homeTeamEnglishAliases || []), ...aliasesFor(row.home_team)])],
+    awayTeamEnglishAliases: [...new Set([...(row.payload?.awayTeamEnglishAliases || []), ...aliasesFor(row.away_team)])] } };
   const canonical = canonicalRow(enriched);
   const matches = fixtures.filter(item => {
     if (!Number.isSafeInteger(item?.fixture?.id) || item.fixture.id <= 0) return false;

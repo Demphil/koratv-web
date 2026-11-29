@@ -48,6 +48,7 @@ test('current selected clubs join their exact bilingual API-Football identities'
     ['برايتون', 'نيوكاسل يونايتد', 'Brighton', 'Newcastle'],
     ['بيترو أتلتيكو', 'نواذيبو', 'Petro de Luanda', 'نواذيبو'],
     ['الأهلي', 'بريميرو دي أوجوستو', 'Al Ahly', '1º de Agosto'],
+    ['الاهلي', 'بريميرو دي اوجوستو', 'Al Ahly', '1º de Agosto'],
   ]) {
     const selected = { ...row, home_team: home, away_team: away };
     const api = { ...fixture, teams: { home: { ...fixture.teams.home, name: apiHome }, away: { ...fixture.teams.away, name: apiAway } } };
