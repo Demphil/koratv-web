@@ -2,7 +2,7 @@ name: Collect public Kooora match feed
 
 on:
   schedule:
-    - cron: "2,7,12,17,22,27,32,37,42,47,52,57 * * * *"
+    - cron: "3-58/5 * * * *"
   workflow_dispatch:
 
 concurrency:
@@ -37,12 +37,12 @@ jobs:
           cp site-data/generated/matches.json "$RUNNER_TEMP/matches.json"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout --orphan generated-match-feed
-          git rm -rf .
-          git clean -fdx
+          git checkout --detach FETCH_HEAD
           mkdir -p site-metadata
           cp "$RUNNER_TEMP/matches.json" site-metadata/matches.json
           git add site-metadata/matches.json
-          git commit -m "Publish sanitized Kooora match feed"
-          git push --force origin HEAD:public-match-feed
+          if ! git diff --cached --quiet; then
+            git commit -m "Update sanitized Kooora match feed"
+            git push origin HEAD:public-match-feed
+          fi
 
