@@ -3,7 +3,22 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { collectKoooraPublicFeed, writeKoooraSnapshot } from './collect-kooora-public-feed.mjs';
+import { collectKoooraPublicFeed as collect, writeKoooraSnapshot, loadOperatorImportIds } from './collect-kooora-public-feed.mjs';
+const collectKoooraPublicFeed = options => collect({ loadImports: async () => [], writeCatalog: async () => {}, ...options });
+
+test('the full Kooora catalog is published separately and only explicit imports enter the normal feed', async () => {
+  const extra = { ...row, match_id: 'kooora_extra', league: 'Turkish Super Lig' };
+  let catalogRows, publishedRows;
+  await collectKoooraPublicFeed({ now: new Date('2026-11-16T12:00:00Z'), fetch: async () => '',
+    parse: (_html, options) => options.includeAll ? [row, extra] : [row],
+    loadImports: async () => ['kooora_extra'], enrich: async () => {}, enrichNames: async rows => rows,
+    writeCatalog: async rows => { catalogRows = rows; }, write: async rows => { publishedRows = rows; return { count: rows.length }; }
+  });
+  assert.equal(catalogRows.filter(item => item.match_id === extra.match_id).length, 3);
+  assert.equal(publishedRows.filter(item => item.match_id === extra.match_id).length, 1);
+  assert.deepEqual(await loadOperatorImportIds({ fetchImpl: async () => new Response(JSON.stringify({ version: 1, importedMatches: ['kooora_extra'] })) }), ['kooora_extra']);
+  assert.deepEqual(await loadOperatorImportIds({ fetchImpl: async () => new Response(JSON.stringify({ version: 1, importedMatches: ['https://private.example'] })) }), []);
+});
 
 const row = {
   id: 'kooora-1', match_id: 'kooora-1', source: 'kooora', active: true,

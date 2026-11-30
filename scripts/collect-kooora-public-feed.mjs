@@ -77,22 +77,52 @@ export async function collectKoooraPublicFeed({
     return attachEnglishSourceNames(rows, teams);
   },
   write = writeKoooraSnapshot,
+  writeCatalog = rows => writeKoooraSnapshot(rows, { outputPath: resolve('site-data/generated/catalog.json') }),
+  loadImports = loadOperatorImportIds,
   now = new Date()
 } = {}) {
   const dates = [-1, 0, 1].map(offset => moroccoDateKey(offset, now));
-  const rows = [];
+  const rows = [], catalog = [];
   for (const date of dates) {
     const html = await fetch(koooraTodayUrl(date));
     rows.push(...parse(html, { expectedDate: date }));
+    catalog.push(...parse(html, { expectedDate: date, includeAll: true }));
   }
   if (!rows.length) throw new Error('Kooora returned no matches for today or tomorrow.');
+  const imported = new Set(await loadImports());
+  const seen = new Set(rows.map(row => row.match_id));
+  for (const row of catalog) if (imported.has(row.match_id) && !seen.has(row.match_id)) {
+    rows.push(row); seen.add(row.match_id);
+  }
   await enrich(rows);
   let enrichedRows = rows;
   try { enrichedRows = await enrichNames(rows, { dates, today: moroccoDateKey(0, now) }); }
   catch { console.warn(JSON.stringify({ event: 'kooora_bilingual_names_unavailable' })); }
+  const enriched = new Map(enrichedRows.map(row => [row.match_id, row]));
+  await writeCatalog(catalog.map(row => enriched.get(row.match_id) || row));
   const result = await write(enrichedRows);
   console.log(JSON.stringify({ event: 'kooora_public_feed_written', dates, matches: result.count, retained: result.retained || 0 }));
   return result;
+}
+
+export async function loadOperatorImportIds({ fetchImpl = globalThis.fetch } = {}) {
+  try {
+    const response = await fetchImpl('https://aws-stream.koratv.click/api/broadcast-control?view=selection', {
+      signal: AbortSignal.timeout(5000), redirect: 'error', headers: { Accept: 'application/json' }
+    });
+    if (!response.ok) { await response.body?.cancel(); throw Error('unavailable'); }
+    const chunks = []; let size = 0;
+    for await (const chunk of response.body) {
+      size += chunk.length; if (size > 512000) throw Error('oversized'); chunks.push(chunk);
+    }
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (body.version !== 1 || !Array.isArray(body.importedMatches) || body.importedMatches.length > 500
+      || body.importedMatches.some(id => typeof id !== 'string' || !id.startsWith('kooora_') || id.length > 200)) throw Error('invalid');
+    return body.importedMatches;
+  } catch {
+    console.warn(JSON.stringify({ event: 'operator_import_list_unavailable', action: 'preserve_previous_feed' }));
+    return [];
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

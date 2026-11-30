@@ -41,12 +41,14 @@ jobs:
       - name: Publish only the sanitized match feed
         run: |
           cp site-data/generated/matches.json "$RUNNER_TEMP/matches.json"
+          cp site-data/generated/catalog.json "$RUNNER_TEMP/catalog.json"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout --detach FETCH_HEAD
           mkdir -p site-metadata
           cp "$RUNNER_TEMP/matches.json" site-metadata/matches.json
-          git add site-metadata/matches.json
+          cp "$RUNNER_TEMP/catalog.json" site-metadata/catalog.json
+          git add site-metadata/matches.json site-metadata/catalog.json
           if ! git diff --cached --quiet; then
             git commit -m "Update sanitized Kooora match feed"
             git push origin HEAD:public-match-feed
