@@ -59,7 +59,7 @@ function applyKoraFaborSeo($, { route, now = new Date() }) {
     $('.match-detail h1').text(`بث مباشر مباراة ${teams}`);
     $('.korafabor-watch-link').remove();
     const link = $('<a>').addClass('match-detail-back korafabor-watch-link')
-      .attr('href', `https://fabor.sbs/739184.html?match=${publicMatchId(match.match_id)}`).text('مشاهدة البث المباشر');
+      .attr('href', `https://medic.cymru/739184.html?match=${publicMatchId(match.match_id)}`).text('مشاهدة البث المباشر');
     $('.match-detail .scoreline').first().after(link);
   } else if (/موعد المباراة/.test(state)) {
     setMetadata($, `موعد بث مباراة ${teams} والقنوات الناقلة | كورة فابور`, `موعد مباراة ${teams} بتوقيت المغرب والقنوات الناقلة، مع متابعة البث المباشر عند توفره والنتيجة وتفاصيل اللقاء على كورة فابور.`);

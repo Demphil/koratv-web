@@ -13,7 +13,7 @@ import {
 import { frontendMatchState, sourceMatchState, matchDisplayState, preferMatchUpdate, matchObservationTime } from '../../shared/match-lifecycle.mjs?v=20261129-fresh4';
 
 const STREAM_API_ORIGIN = window.__MATCHES_API_ORIGIN__ || 'https://stream-api.koratv.click';
-const PLAYER_ORIGIN = 'https://fabor.sbs';
+const PLAYER_ORIGIN = 'https://medic.cymru';
 const PLAYER_PATH = '/739184.html';
 
 const publicSupabaseConfig = window.__SUPABASE_CONFIG__ || {};

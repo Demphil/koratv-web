@@ -45,7 +45,7 @@ test('selected live match has accurate live intent and the existing public playe
   assert.equal($('title').text(), 'بث مباشر مباراة بريست ضد باريس | كورة فابور');
   assert.equal($('h1').text(), 'بث مباشر مباراة بريست ضد باريس');
   assert.equal($('.korafabor-watch-link').length, 1);
-  assert.equal($('.korafabor-watch-link').attr('href'), `https://fabor.sbs/739184.html?match=${publicMatchId(selectedFixture.match_id)}`);
+  assert.equal($('.korafabor-watch-link').attr('href'), `https://medic.cymru/739184.html?match=${publicMatchId(selectedFixture.match_id)}`);
   assert.match($('.scoreline').text(), /0 - 0/);
   const graph = JSON.parse($('script[type="application/ld+json"]').text())['@graph'];
   assert.equal(graph[0].name, $('title').text());
@@ -147,7 +147,7 @@ test('rebranding preserves the live footer year hook and supplies share metadata
 });
 test('module cache versions change only parsed local imports, never ad URLs or unrelated strings', () => {
   const result = versionModuleImports("import { x } from '../../shared/match-lifecycle.mjs?v=old'; const ad='https://advertiser.test/tag.js?v=old';");
-  assert.match(result, /match-lifecycle\.mjs\?v=20261129-fresh4/);
+  assert.match(result, /match-lifecycle\.mjs\?v=20261130-medic1/);
   assert.match(result, /https:\/\/advertiser\.test\/tag\.js\?v=old/);
 });
 
