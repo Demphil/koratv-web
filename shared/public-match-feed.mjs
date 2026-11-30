@@ -93,7 +93,7 @@ function safeOrigin(value, label) {
 
 const FEED_REF_URL = 'https://api.github.com/repos/Demphil/koratv-web/git/ref/heads/public-match-feed';
 const FEED_REF_CACHE_KEY = 'public_kooora_feed_ref_v1';
-const FEED_REF_CACHE_TTL_MS = 10 * 60_000;
+const FEED_REF_CACHE_TTL_MS = 60_000;
 const feedRefMemoryCache = new WeakMap();
 
 function safeSnapshotUrl(value) {
@@ -111,7 +111,7 @@ function readCachedFeedRef(fetchImpl, now) {
   if (memory && memory.expiresAt > now) return memory.sha;
   try {
     const stored = JSON.parse(localStorage.getItem(FEED_REF_CACHE_KEY) || 'null');
-    if (/^[a-f0-9]{40}$/i.test(stored?.sha || '') && stored.expiresAt > now) {
+    if (/^[a-f0-9]{40}$/i.test(stored?.sha || '') && stored.expiresAt > now && stored.expiresAt <= now + FEED_REF_CACHE_TTL_MS) {
       feedRefMemoryCache.set(fetchImpl, stored);
       return stored.sha;
     }
@@ -219,15 +219,19 @@ export async function loadWebsiteMatchFeed(apiOrigin, {
   const controller = new AbortController();
   const options = { fetchImpl, force, now, onStaleSchedule, signal: controller.signal };
   const githubSnapshot = async () => {
-    let lastError;
+    let lastError, mutableSnapshot;
     if (force) {
-      try { return await fetchSnapshot(snapshotTarget, { ...options, mutable: true }); }
+      try {
+        mutableSnapshot = await fetchSnapshot(snapshotTarget, { ...options, mutable: true });
+        if (now - mutableSnapshot.generatedAt <= 5 * 60_000) return mutableSnapshot;
+      }
       catch (error) { lastError = error; }
     }
     try {
       const target = await resolveImmutableSnapshotUrl(snapshotTarget, options);
       return await fetchSnapshot(target, options);
     } catch (error) { lastError = error; }
+    if (mutableSnapshot) return mutableSnapshot;
     if (controller.signal.aborted) throw lastError;
     try { return await fetchSnapshot(snapshotTarget, { ...options, mutable: true }); }
     catch (error) { throw new Error(`${lastError.message}; mutable snapshot failed (${error.message})`); }

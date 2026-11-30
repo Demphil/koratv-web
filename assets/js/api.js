@@ -1,6 +1,6 @@
-import { sourceMatchState, nextMoroccoMidnight, preferMatchUpdate } from '../../shared/match-lifecycle.mjs?v=20261130-order1';
+import { sourceMatchState, nextMoroccoMidnight, preferMatchUpdate } from '../../shared/match-lifecycle.mjs?v=20261130-refresh1';
 import { isEuropeanYouthLeague } from '../../shared/match-visibility.mjs?v=20261013-youth-exclusion';
-import { loadWebsiteMatchFeed, normalizeWebsiteMatch, parsePublicMatchSnapshot } from '../../shared/public-match-feed.mjs?v=20261130-order1';
+import { loadWebsiteMatchFeed, normalizeWebsiteMatch, parsePublicMatchSnapshot } from '../../shared/public-match-feed.mjs?v=20261130-refresh1';
 
 // --- 1. Cache Configuration ---
 

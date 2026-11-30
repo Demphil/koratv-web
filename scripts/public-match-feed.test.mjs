@@ -124,7 +124,7 @@ test('a valid empty snapshot does not send avoidable traffic to the legacy API',
     `https://raw.githubusercontent.com/Demphil/koratv-web/${sha}/site-metadata/matches.json`]);
 });
 
-test('a resolved feed commit is reused for ten minutes within the page session', async () => {
+test('a forced fresh mutable snapshot avoids an unnecessary GitHub version lookup', async () => {
   const now = Date.parse('2026-11-13T18:00:00Z');
   const sha = 'd'.repeat(40);
   const calls = [];

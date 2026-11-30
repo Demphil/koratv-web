@@ -103,6 +103,8 @@ export function compareMatchPriority(a, b, now = Date.now()) {
 
 export function preferMatchUpdate(current, next) {
   if (!current) return next;
+  // A delayed source replica must not reopen an already confirmed final.
+  if (sourceMatchState(current) === 'ended' && !['ended', 'unavailable'].includes(sourceMatchState(next))) return current;
   const previousAt = matchObservationTime(current), nextAt = matchObservationTime(next);
   if (previousAt && nextAt && previousAt !== nextAt) return nextAt > previousAt ? next : current;
   const previousEnded = sourceMatchState(current) === 'ended', nextEnded = sourceMatchState(next) === 'ended';

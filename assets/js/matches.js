@@ -9,8 +9,8 @@ import {
   getMoroccoDay,
   getMoroccoDateKey,
   getNextMoroccoDayDelay
-} from './api.js?v=20261130-order1';
-import { frontendMatchState, sourceMatchState, matchDisplayState, compareMatchPriority, preferMatchUpdate, matchObservationTime } from '../../shared/match-lifecycle.mjs?v=20261130-order1';
+} from './api.js?v=20261130-refresh1';
+import { frontendMatchState, sourceMatchState, matchDisplayState, compareMatchPriority, preferMatchUpdate, matchObservationTime } from '../../shared/match-lifecycle.mjs?v=20261130-refresh1';
 
 const STREAM_API_ORIGIN = window.__MATCHES_API_ORIGIN__ || 'https://stream-api.koratv.click';
 const PLAYER_ORIGIN = 'https://medic.cymru';

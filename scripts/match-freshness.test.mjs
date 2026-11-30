@@ -26,6 +26,23 @@ test('new source finals override richer stale live cards and cannot regress on a
   assert.equal(preferMatchUpdate(live, final), final);
   assert.equal(preferMatchUpdate(final, live), final);
   assert.equal(preferMatchUpdate(row('RESULT'), row('LIVE')).status, 'RESULT');
+  assert.equal(preferMatchUpdate(row('RESULT'), row('LIVE', now + 600000)).status, 'RESULT');
+});
+
+test('forced refresh bypasses an outdated mutable CDN copy and reads the latest GitHub commit', async () => {
+  const snapshot = (status, observed) => ({ version: 1, generatedAt: new Date(observed).toISOString(), matches: [{
+    source: 'kooora', id: 'match-1', home_team: 'Home', away_team: 'Away', kickoff_time: new Date(now - 3600000).toISOString(),
+    payload: { status, sourceCheckedAt: new Date(observed).toISOString() } }] });
+  const requests = [];
+  const matches = await loadWebsiteMatchFeed('https://stream-api.koratv.click', { now, force: true,
+    metadataOrigin: 'https://aws-stream.koratv.click', fetchImpl: async url => {
+      requests.push(String(url));
+      if (url.includes('view=selection')) return Response.json({ version: 1, revision: 1, enabled: false, matches: [] });
+      if (url.includes('/git/ref/')) return Response.json({ ref: 'refs/heads/public-match-feed', object: { type: 'commit', sha: 'b'.repeat(40) } });
+      return Response.json(snapshot(url.includes('b'.repeat(40)) ? 'RESULT' : 'LIVE', url.includes('b'.repeat(40)) ? now : now - 8 * 60000));
+    } });
+  assert.equal(matches[0].status, 'RESULT');
+  assert.ok(requests.some(url => url.includes('b'.repeat(40))));
 });
 
 test('raw source status replaces contradictory cached summary flags', () => {

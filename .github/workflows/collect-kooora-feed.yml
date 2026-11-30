@@ -8,8 +8,13 @@ on:
       - 'scripts/collect-kooora-public-feed*'
       - 'shared/match-lifecycle.mjs'
   schedule:
-    - cron: "2-57/5 * * * *"
+    - cron: "3-58/5 * * * *"
   workflow_dispatch:
+    inputs:
+      continue_until:
+        description: Bounded active-match refresh deadline (internal continuation)
+        required: false
+        type: string
 
 concurrency:
   group: public-kooora-feed
@@ -17,11 +22,12 @@ concurrency:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   collect:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -29,28 +35,11 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm ci --ignore-scripts --no-audit --fund=false
-      - name: Preserve the previous sanitized schedule for partial-source recovery
-        run: |
-          mkdir -p site-data/generated
-          git fetch --depth=1 origin public-match-feed
-          git show FETCH_HEAD:site-metadata/matches.json > site-data/generated/matches.json
-      - name: Test and collect today's and tomorrow's Kooora matches
-        run: |
-          node --test scripts/collect-kooora-public-feed.test.mjs
-          node scripts/collect-kooora-public-feed.mjs
-      - name: Publish only the sanitized match feed
-        run: |
-          cp site-data/generated/matches.json "$RUNNER_TEMP/matches.json"
-          cp site-data/generated/catalog.json "$RUNNER_TEMP/catalog.json"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout --detach FETCH_HEAD
-          mkdir -p site-metadata
-          cp "$RUNNER_TEMP/matches.json" site-metadata/matches.json
-          cp "$RUNNER_TEMP/catalog.json" site-metadata/catalog.json
-          git add site-metadata/matches.json site-metadata/catalog.json
-          if ! git diff --cached --quiet; then
-            git commit -m "Update sanitized Kooora match feed"
-            git push origin HEAD:public-match-feed
-          fi
+      - name: Test bounded collection and publication recovery
+        run: node --test scripts/collect-kooora-public-feed.test.mjs scripts/collect-kooora-feed-worker.test.mjs
+      - name: Refresh active matches every five minutes with safe publication retries
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          KOOORA_CONTINUE_UNTIL: ${{ inputs.continue_until }}
+        run: node scripts/collect-kooora-feed-worker.mjs
 
