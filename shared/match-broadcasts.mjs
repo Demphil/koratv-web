@@ -60,6 +60,7 @@ const aliases = [
   ['RB Bragantino', 'Bragantino', 'Red Bull Bragantino', 'براغانتينو', 'براغانتيـنو'],
   ['Atalanta', 'أتالانتا', 'اتالانتا'], ['Venezia', 'فينيسيا', 'فينيزيا'],
   ['Torino', 'تورينو'], ['Udinese', 'أودينيزي', 'اودينيزي'],
+  ['Besiktas', 'Beşiktaş', 'بشكتاش', 'بيشكتاش'], ['Galatasaray', 'جلطة سراي', 'غلطة سراي', 'جالاتا سراي'],
   ['Coventry', 'Coventry City', 'كوفينتري سيتي', 'كوفنتري'],
   ['Levante', 'ليفانتي'], ['Sevilla', 'إشبيلية', 'اشبيلية'],
   ['Al-Wasl FC', 'Al Wasl', 'الوصل'], ['Al-Ahli Jeddah', 'Al Ahli Saudi'],
