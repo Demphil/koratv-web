@@ -84,6 +84,16 @@ test('initial schedule uses the ordinary team layout with safe real logos and a 
   assert.doesNotMatch($.html(), /javascript:/);
 });
 
+test('first paint keeps stale live and started unconfirmed games ahead of future fixtures', () => {
+  const row = (name, time, status) => ({ ...fixture, home_team: name, kickoff_time: `2026-10-05T${time}:00Z`,
+    payload: { status, sourceCheckedAt: '2026-10-05T17:00:00Z' } });
+  const rows = [row('Later', '21:00', 'NS'), row('Started', '17:55', 'NS'), row('Ended', '15:00', 'FT'),
+    row('Soon', '18:20', 'NS'), row('Live', '17:30', '2H')];
+  const $ = load(prerenderHomepage(markup, rows, () => 'fixture', new Date('2026-10-05T18:00:00Z')));
+  assert.deepEqual($('#featured-matches .team-name').toArray().filter((_, index) => index % 2 === 0).map(node => $(node).text()),
+    ['Live', 'Started', 'Soon', 'Later', 'Ended']);
+});
+
 test('public schedule links only to statistics pages and never serializes playback resources', () => {
   const row = { ...fixture, channel: 'On Sport Plus', payload: {
     ...fixture.payload, broadcast: { channels: ['On Sport Plus'] },

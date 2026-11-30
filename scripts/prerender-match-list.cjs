@@ -1,5 +1,5 @@
 const { load } = require('cheerio');
-const { sourceMatchState } = require('../shared/match-lifecycle.mjs');
+const { sourceMatchState, compareMatchPriority } = require('../shared/match-lifecycle.mjs');
 
 function dateKey(value) {
   return new Intl.DateTimeFormat('en-CA', {
@@ -45,11 +45,7 @@ function prerenderHomepage(html, rows, matchSlug, now = new Date()) {
   const [year, month, day] = today.split('-').map(Number);
   const tomorrow = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
   const groups = { today: [], tomorrow: [] };
-  const phase = row => sourceMatchState(row.payload || {}) === 'live' ? 0
-    : sourceMatchState(row.payload || {}) === 'ended' ? 3
-    : sourceMatchState(row.payload || {}) === 'unavailable' ? 2 : 1;
-  const ordered = [...rows].sort((a, b) => phase(a) - phase(b)
-    || (phase(a) === 0 ? -1 : 1) * (Date.parse(a.kickoff_time) - Date.parse(b.kickoff_time)));
+  const ordered = [...rows].sort((a, b) => compareMatchPriority(a, b, now.getTime()));
   for (const row of ordered) {
     const key = dateKey(row.kickoff_time || row.payload?.scheduledAt);
     if (key === today) groups.today.push(renderScheduleCard(row, matchSlug(row)));

@@ -9,8 +9,8 @@ import {
   getMoroccoDay,
   getMoroccoDateKey,
   getNextMoroccoDayDelay
-} from './api.js?v=20261129-fresh4';
-import { frontendMatchState, sourceMatchState, matchDisplayState, preferMatchUpdate, matchObservationTime } from '../../shared/match-lifecycle.mjs?v=20261129-fresh4';
+} from './api.js?v=20261130-order1';
+import { frontendMatchState, sourceMatchState, matchDisplayState, compareMatchPriority, preferMatchUpdate, matchObservationTime } from '../../shared/match-lifecycle.mjs?v=20261130-order1';
 
 const STREAM_API_ORIGIN = window.__MATCHES_API_ORIGIN__ || 'https://stream-api.koratv.click';
 const PLAYER_ORIGIN = 'https://medic.cymru';
@@ -429,27 +429,7 @@ function renderSection(container, matches, message) {
 }
 
 function compareBroadcastPriority(a, b, now = new Date()) {
-  const start = match => matchStartDate(match)?.getTime() || 0;
-  const phase = match => {
-    return matchDisplayState(match, now.getTime());
-  };
-  const group = match => {
-    const state = phase(match);
-    if (state === 'ended') return 6;
-    if (state === 'unavailable') return 5;
-    if (state === 'pending') return 4;
-    if (state === 'live') return match.broadcastPaused === true || match.resourceStatus === 'PAUSED' ? 1 : 0;
-    return start(match) <= now.getTime() + 60 * 60000 ? 2 : 3;
-  };
-  const difference = group(a) - group(b);
-  if (difference) return difference;
-  const timeDifference = group(a) === 0 ? start(b) - start(a) : start(a) - start(b);
-  if (timeDifference) return timeDifference;
-  if (group(a) === 0) {
-    const rank = match => Number(match.broadcastRank) > 0 ? Number(match.broadcastRank) : Number.MAX_SAFE_INTEGER;
-    return rank(a) - rank(b);
-  }
-  return 0;
+  return compareMatchPriority(a, b, now.getTime());
 }
 
 let displayedMatches;

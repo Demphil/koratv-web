@@ -17,7 +17,8 @@ const row = {
 
 test('scheduled publication preserves feed history instead of force-replacing its branch', async () => {
   const workflow = await readFile(new URL('../.github/workflows/collect-kooora-feed.yml', import.meta.url), 'utf8');
-  assert.match(workflow, /cron: "3-58\/5 \* \* \* \*"/);
+  assert.match(workflow, /cron: "2-57\/5 \* \* \* \*"/);
+  assert.match(workflow, /push:\s+branches: \[main\]/);
   assert.match(workflow, /git checkout --detach FETCH_HEAD/);
   assert.match(workflow, /git push origin HEAD:public-match-feed/);
   assert.doesNotMatch(workflow, /--orphan|push --force|git clean/);

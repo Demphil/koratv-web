@@ -1,8 +1,14 @@
 name: Collect public Kooora match feed
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/collect-kooora-feed.yml'
+      - 'scripts/collect-kooora-public-feed*'
+      - 'shared/match-lifecycle.mjs'
   schedule:
-    - cron: "3-58/5 * * * *"
+    - cron: "2-57/5 * * * *"
   workflow_dispatch:
 
 concurrency:
