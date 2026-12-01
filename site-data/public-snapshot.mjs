@@ -15,6 +15,10 @@ export function publicMetadataRow(row) {
   }
   for (const key of ['homeLogo', 'awayLogo']) payload[key] = logo(p[key]);
   for (const key of ['homeTeamEnglishAliases', 'awayTeamEnglishAliases']) if (Array.isArray(p[key])) payload[key] = p[key].slice(0, 8).map(value => text(value, 90));
+  const aliases = Object.fromEntries(['home', 'away'].map(side => [side,
+    [...new Set([payload[`${side}TeamEnglish`], ...(payload[`${side}TeamEnglishAliases`] || [])])]
+      .filter(value => typeof value === 'string' && value.trim()).map(value => value.trim()).slice(0, 8)
+  ]));
   payload.statistics = (Array.isArray(p.statistics) ? p.statistics : []).slice(0, 2).map(group => ({
     team: { name: text(group.team?.name), logo: logo(group.team?.logo) },
     statistics: (Array.isArray(group.statistics) ? group.statistics : []).slice(0, 60).map(item => ({
@@ -31,7 +35,8 @@ export function publicMetadataRow(row) {
   return { id: text(row.id, 200), match_id: text(row.match_id, 200), source: text(row.source, 40),
     home_team: text(row.home_team), away_team: text(row.away_team), league: text(row.league),
     kickoff_time: row.kickoff_time, updated_at: row.updated_at, active: row.active === true,
-    channel: text(row.channel), payload: { ...payload, ...(channels.length ? { channels } : {}) } };
+    channel: text(row.channel), ...(aliases.home.length || aliases.away.length ? { aliases } : {}),
+    payload: { ...payload, ...(channels.length ? { channels } : {}) } };
 }
 
 export async function writePublicSnapshot(client, { directory = '/var/lib/koratv-site-publish' } = {}) {

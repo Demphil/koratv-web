@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/collect-kooora-feed.yml'
       - 'scripts/collect-kooora-public-feed*'
+      - 'scripts/collect-kooora-feed-worker*'
+      - 'site-data/public-snapshot.mjs'
       - 'shared/match-lifecycle.mjs'
   schedule:
     - cron: "3-58/5 * * * *"
@@ -36,7 +38,7 @@ jobs:
       - name: Install dependencies
         run: npm ci --ignore-scripts --no-audit --fund=false
       - name: Test bounded collection and publication recovery
-        run: node --test scripts/collect-kooora-public-feed.test.mjs scripts/collect-kooora-feed-worker.test.mjs
+        run: node --test scripts/collect-kooora-public-feed.test.mjs scripts/collect-kooora-feed-worker.test.mjs site-data/public-snapshot-aliases.test.mjs
       - name: Refresh active matches every five minutes with safe publication retries
         env:
           GITHUB_TOKEN: ${{ github.token }}
