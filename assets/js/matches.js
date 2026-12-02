@@ -34,6 +34,7 @@ const DOM = {
   todayTab: document.getElementById('today-tab'),
   tomorrowTab: document.getElementById('tomorrow-tab'),
 };
+let waitingMatchId = '';
 
 function hideLoading() {
   if (DOM.loadingScreen) DOM.loadingScreen.style.display = 'none';
@@ -53,6 +54,7 @@ window.openWaitModal = function(message) {
 }
 
 window.closeWaitModal = function() {
+    waitingMatchId = '';
     const modal = document.getElementById('wait-modal');
     if (modal) modal.style.display = 'none';
 }
@@ -357,16 +359,38 @@ function setupSecurePlayerLinks() {
     const link = event.target.closest?.('.match-card-link.not-clickable[data-disabled-reason]');
     if (!link) return;
     event.preventDefault();
+    const id = link.querySelector('[data-match-id]')?.dataset.matchId;
+    const current = displayedMatches && [...displayedMatches.today, ...displayedMatches.tomorrow]
+      .find(match => matchIdentity(match) === id);
+    // Recheck the clock on the user's click, even if a background timer was throttled.
+    const refreshed = current && createMatchElement(current);
+    const href = refreshed?.getAttribute('href');
+    if (href && href !== '#wait-modal') {
+      window.closeWaitModal();
+      window.open(href, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    waitingMatchId = id || '';
     const messages = {
       upcoming: 'سيُفتح البث قبل بداية المباراة بثلاثين دقيقة.',
-      status_pending: 'جاري تحديث حالة المباراة. الموعد ظاهر في البطاقة وستتحدث الحالة تلقائيًا عند وصول البيانات.',
+      status_pending: 'سيُفتح البث قبل بداية المباراة بثلاثين دقيقة.',
       ended: 'انتهت المباراة وتم إغلاق البث.',
       not_selected: 'هذه المباراة غير متاحة للمشاهدة.',
       channel_unavailable: 'لم تُحدد القناة الناقلة بعد.',
       source_unavailable: 'القناة معروفة لكن مصدر التشغيل لم يجهز بعد. سيتم تحديثها تلقائياً.'
     };
-    window.openWaitModal?.(messages[link.dataset.disabledReason] || 'البث غير متاح حالياً.');
+    const reason = refreshed?.dataset.disabledReason || link.dataset.disabledReason;
+    window.openWaitModal?.(messages[reason] || 'البث غير متاح حالياً.');
   });
+}
+
+function refreshWaitingMatch() {
+  if (!waitingMatchId || !displayedMatches) return;
+  const current = [...displayedMatches.today, ...displayedMatches.tomorrow]
+    .find(match => matchIdentity(match) === waitingMatchId);
+  if (!current) return;
+  const card = createMatchElement(current);
+  if (card.hasAttribute('data-secure-match-id')) window.closeWaitModal();
 }
 
 function matchRenderSignature(match) {
@@ -478,6 +502,7 @@ function renderMatchCollections(rawTodayMatches, rawTomorrowMatches) {
   renderSection(DOM.broadcastContainer, trueTodayMatches, 'لا توجد مواجهات اليوم.');
   renderSection(DOM.todayContainer, trueTodayMatches, 'لا توجد مواجهات اليوم.');
   renderSection(DOM.tomorrowContainer, trueTomorrowMatches, 'لا توجد مواجهات غداً.');
+  refreshWaitingMatch();
   scheduleMatchBoundary();
 }
 

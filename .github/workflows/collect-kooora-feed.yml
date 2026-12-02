@@ -39,7 +39,7 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --fund=false
       - name: Test bounded collection and publication recovery
         run: node --test scripts/collect-kooora-public-feed.test.mjs scripts/collect-kooora-feed-worker.test.mjs site-data/public-snapshot-aliases.test.mjs
-      - name: Refresh active matches every five minutes with safe publication retries
+      - name: Refresh active matches every minute with safe publication retries
         env:
           GITHUB_TOKEN: ${{ github.token }}
           KOOORA_CONTINUE_UNTIL: ${{ inputs.continue_until }}

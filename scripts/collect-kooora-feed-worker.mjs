@@ -9,6 +9,8 @@ import { sourceMatchState } from '../shared/match-lifecycle.mjs';
 const execute = promisify(execFile);
 const run = (command, args, options = {}) => execute(command, args, { timeout: 120000, maxBuffer: 2 * 1024 * 1024, ...options });
 const log = value => console.log(JSON.stringify(value));
+export const FEED_INTERVAL_MS = 60000;
+export const FEED_CYCLES = 26;
 
 export async function retryPublication(publish, { sleep = delay, attempts = 4 } = {}) {
   for (let attempt = 1; ; attempt++) {
@@ -25,7 +27,8 @@ export function hasActiveCoverage(body, now = Date.now()) {
   return (body?.matches || []).some(row => {
     const kickoff = Date.parse(row.kickoff_time), state = sourceMatchState(row.payload);
     if (!Number.isFinite(kickoff) || kickoff < now - 8 * 3600000 || kickoff > now + 90 * 60000) return false;
-    return state === 'live' || !['ended', 'unavailable'].includes(state) && kickoff >= now - 30 * 60000;
+    // Keep refreshing a started fixture until the source confirms its outcome.
+    return !['ended', 'unavailable'].includes(state);
   });
 }
 
@@ -56,7 +59,7 @@ export async function publishSnapshots({ directory, generatedDirectory, executeG
 }
 
 export async function runFeedCycles({ collect, publish, snapshot, now = Date.now, sleep = delay,
-  cycles = 6, intervalMs = 300000, deadline = now() + 8 * 3600000, report = log } = {}) {
+  cycles = FEED_CYCLES, intervalMs = FEED_INTERVAL_MS, deadline = now() + 8 * 3600000, report = log } = {}) {
   let published = 0, active = true;
   const start = now();
   for (let cycle = 0; cycle < cycles && now() < deadline; cycle++) {
@@ -103,6 +106,7 @@ async function main() {
     publish: () => publishSnapshots({ directory, generatedDirectory }),
     snapshot: async () => JSON.parse(await readFile(join(generatedDirectory, 'matches.json'), 'utf8')),
   });
+  log({ event: 'kooora_feed_worker_complete', intervalSeconds: FEED_INTERVAL_MS / 1000, ...result });
   if (result.continue) {
     await retryPublication(() => requestContinuation({ deadline: result.deadline, token: process.env.GITHUB_TOKEN }));
     log({ event: 'kooora_feed_continuation_requested', until: result.deadline });

@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { retryPublication, hasActiveCoverage, continuationDeadline, runFeedCycles,
-  requestContinuation, publishSnapshots } from './collect-kooora-feed-worker.mjs';
+  requestContinuation, publishSnapshots, FEED_INTERVAL_MS, FEED_CYCLES } from './collect-kooora-feed-worker.mjs';
 
 const at = Date.parse('2026-11-30T20:00:00Z');
 const body = status => ({ version: 1, generatedAt: new Date(at).toISOString(), matches: [{
@@ -20,7 +20,7 @@ test('publication retries transient commit-ref failures but stops after four att
   assert.equal(calls, 4);
 });
 
-test('a failed cycle keeps the worker alive and later updates continue at five-minute boundaries', async () => {
+test('a failed cycle keeps the worker alive and later updates continue at one-minute boundaries', async () => {
   let clock = at, reads = 0, writes = 0; const waits = [];
   const result = await runFeedCycles({ now: () => clock, deadline: at + 3600000,
     sleep: async ms => { waits.push(ms); clock += ms; },
@@ -29,7 +29,19 @@ test('a failed cycle keeps the worker alive and later updates continue at five-m
     snapshot: async () => body(reads === 4 ? 'RESULT' : 'LIVE'), report: () => {},
   });
   assert.equal(reads, 4); assert.equal(writes, 3); assert.equal(result.continue, false);
-  assert.deepEqual(waits, [300000, 300000, 300000]);
+  assert.deepEqual(waits, [60000, 60000, 60000]);
+});
+
+test('minute collection stays within the existing bounded runner duration', async () => {
+  let clock = at, reads = 0;
+  assert.equal(FEED_INTERVAL_MS, 60000);
+  assert.equal((FEED_CYCLES - 1) * FEED_INTERVAL_MS, 25 * 60000);
+  const result = await runFeedCycles({ now: () => clock, deadline: at + 3600000,
+    sleep: async ms => { clock += ms; }, collect: async () => { reads++; },
+    publish: async () => ({}), snapshot: async () => body('LIVE'), report: () => {} });
+  assert.equal(reads, 26);
+  assert.equal(clock - at, 25 * 60000);
+  assert.equal(result.continue, true);
 });
 
 test('refresh continuation is bounded and does not keep empty or final schedules running', () => {
@@ -39,7 +51,8 @@ test('refresh continuation is bounded and does not keep empty or final schedules
   assert.equal(hasActiveCoverage(body('LIVE'), at), true);
   assert.equal(hasActiveCoverage(body('RESULT'), at), false);
   assert.equal(hasActiveCoverage({ matches: [] }, at), false);
-  assert.equal(hasActiveCoverage({ matches: [{ kickoff_time: new Date(at - 4 * 3600000).toISOString(), payload: { status: 'FIXTURE' } }] }, at), false);
+  assert.equal(hasActiveCoverage({ matches: [{ kickoff_time: new Date(at - 4 * 3600000).toISOString(), payload: { status: 'FIXTURE' } }] }, at), true);
+  assert.equal(hasActiveCoverage({ matches: [{ kickoff_time: new Date(at - 9 * 3600000).toISOString(), payload: { status: 'FIXTURE' } }] }, at), false);
 });
 
 test('continuation uses only the existing repository workflow and carries a fixed deadline', async () => {
