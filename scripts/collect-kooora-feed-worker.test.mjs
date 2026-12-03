@@ -46,6 +46,7 @@ test('minute collection stays within the existing bounded runner duration', asyn
 
 test('refresh continuation is bounded and does not keep empty or final schedules running', () => {
   assert.equal(continuationDeadline('', at), at + 8 * 3600000);
+  assert.equal(continuationDeadline(new Date(at - 60000).toISOString(), at), at + 8 * 3600000);
   assert.throws(() => continuationDeadline(new Date(at + 9 * 3600000).toISOString(), at));
   assert.throws(() => continuationDeadline('not-a-date', at));
   assert.equal(hasActiveCoverage(body('LIVE'), at), true);
@@ -53,6 +54,22 @@ test('refresh continuation is bounded and does not keep empty or final schedules
   assert.equal(hasActiveCoverage({ matches: [] }, at), false);
   assert.equal(hasActiveCoverage({ matches: [{ kickoff_time: new Date(at - 4 * 3600000).toISOString(), payload: { status: 'FIXTURE' } }] }, at), true);
   assert.equal(hasActiveCoverage({ matches: [{ kickoff_time: new Date(at - 9 * 3600000).toISOString(), payload: { status: 'FIXTURE' } }] }, at), false);
+});
+
+test('an active fresh feed renews the eight-hour handoff instead of stopping mid-match', async () => {
+  let clock = at;
+  const result = await runFeedCycles({ now: () => clock, deadline: at + 60000,
+    sleep: async ms => { clock += ms; }, collect: async () => {}, publish: async () => ({}),
+    snapshot: async () => body('LIVE'), report: () => {} });
+  assert.equal(result.published, 1);
+  assert.equal(result.continue, true);
+  assert.equal(Date.parse(result.deadline), clock + 8 * 3600000);
+});
+
+test('a wholly failed job cannot renew a chain indefinitely', async () => {
+  const result = await runFeedCycles({ now: () => at, cycles: 1, collect: async () => { throw Error('offline'); },
+    publish: async () => ({}), snapshot: async () => body('LIVE'), report: () => {} });
+  assert.equal(result.published, 0); assert.equal(result.continue, false);
 });
 
 test('continuation uses only the existing repository workflow and carries a fixed deadline', async () => {

@@ -36,7 +36,7 @@ export function continuationDeadline(value, now = Date.now()) {
   if (!value) return now + 8 * 3600000;
   const parsed = Date.parse(value);
   if (!Number.isFinite(parsed) || parsed > now + 8 * 3600000 + 60000) throw Error('Invalid continuation deadline');
-  return parsed;
+  return parsed <= now ? now + 8 * 3600000 : parsed;
 }
 
 export async function publishSnapshots({ directory, generatedDirectory, executeGit = run }) {
@@ -73,7 +73,11 @@ export async function runFeedCycles({ collect, publish, snapshot, now = Date.now
     try { active = hasActiveCoverage(await snapshot(), now()); } catch { active = true; }
     if (!active) break;
   }
-  return { published, continue: active && now() < deadline, deadline: new Date(deadline).toISOString() };
+  // Renew the bounded chain only after successful publication and while coverage is active.
+  // Otherwise a morning chain can stop in the middle of an evening match when cron is delayed.
+  const shouldContinue = active && published > 0;
+  const nextDeadline = shouldContinue && now() >= deadline ? now() + 8 * 3600000 : deadline;
+  return { published, continue: shouldContinue, deadline: new Date(nextDeadline).toISOString() };
 }
 
 export async function requestContinuation({ deadline, token, fetchImpl = fetch }) {
