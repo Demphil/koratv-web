@@ -65,3 +65,32 @@ test('a newer mirror final beats a faster but older valid GitHub snapshot', asyn
     } });
   assert.equal(matches[0].status, 'RESULT');
 });
+
+test('a three-minute CDN copy cannot hide a fresh final from a moderately slower mirror', async () => {
+  const snapshot = (status, observed) => ({ version: 1, generatedAt: new Date(observed).toISOString(), matches: [{
+    source: 'kooora', id: 'match-1', home_team: 'Home', away_team: 'Away', kickoff_time: new Date(now - 3600000).toISOString(), payload: { status } }] });
+  const matches = await loadWebsiteMatchFeed('https://stream-api.koratv.click', { now, force: true,
+    metadataFallbackDelayMs: 0, metadataOrigin: 'https://aws-stream.koratv.click', fetchImpl: async url => {
+      if (url.includes('view=selection')) return Response.json({ version: 1, revision: 1, enabled: false, matches: [] });
+      if (url.includes('/git/ref/')) return new Response(null, { status: 429 });
+      if (url.startsWith('https://raw.githubusercontent.com/')) return Response.json(snapshot('LIVE', now - 3 * 60000));
+      await new Promise(resolve => setTimeout(resolve, 300)); return Response.json(snapshot('RESULT', now));
+    } });
+  assert.equal(matches[0].status, 'RESULT');
+});
+
+test('thirty-second forced polling reuses the bounded one-minute ref cache', async () => {
+  let refCalls = 0;
+  const fetchImpl = async url => {
+    if (url.includes('view=selection')) return Response.json({ version: 1, revision: 1, enabled: false, matches: [] });
+    if (url.includes('/git/ref/')) { refCalls++; return Response.json({ ref: 'refs/heads/public-match-feed', object: { type: 'commit', sha: 'c'.repeat(40) } }); }
+    const fresh = url.includes('c'.repeat(40));
+    return Response.json({ version: 1, generatedAt: new Date(fresh ? now : now - 3 * 60000).toISOString(), matches: [{
+      source: 'kooora', id: 'match-1', home_team: 'Home', away_team: 'Away', kickoff_time: new Date(now - 3600000).toISOString(), payload: { status: fresh ? 'RESULT' : 'LIVE' } }] });
+  };
+  for (const clock of [now, now + 30000, now + 60001]) {
+    const rows = await loadWebsiteMatchFeed('https://stream-api.koratv.click', { now: clock, force: true, fetchImpl });
+    assert.equal(rows[0].status, 'RESULT');
+  }
+  assert.equal(refCalls, 2);
+});

@@ -120,7 +120,7 @@ function readCachedFeedRef(fetchImpl, now) {
 }
 
 async function resolveImmutableSnapshotUrl(snapshotTarget, { fetchImpl, force, now, signal }) {
-  const cachedSha = force ? '' : readCachedFeedRef(fetchImpl, now);
+  const cachedSha = readCachedFeedRef(fetchImpl, now);
   if (cachedSha) return new URL(snapshotTarget.href.replace('/public-match-feed/', `/${cachedSha}/`));
 
   const response = await fetchImpl(FEED_REF_URL, {
@@ -188,13 +188,13 @@ async function firstHealthySnapshot(primary, backup, controller, delayMs, now) {
   let comparisonTimer;
   try {
     const first = await Promise.any([preferred, fallback]);
-    if (now - first.generatedAt <= 2 * 60_000) return first.matches;
+    if (now - first.generatedAt <= 90_000) return first.matches;
     startBackup();
     const other = Promise.allSettled([preferred, fallback]).then(results => results
       .filter(result => result.status === 'fulfilled').map(result => result.value)
       .reduce((latest, candidate) => candidate.generatedAt > latest.generatedAt ? candidate : latest, first));
     const latest = await Promise.race([other, new Promise(resolve => {
-      comparisonTimer = setTimeout(() => resolve(first), 200);
+      comparisonTimer = setTimeout(() => resolve(first), 750);
     })]);
     return latest.matches;
   }
@@ -223,7 +223,7 @@ export async function loadWebsiteMatchFeed(apiOrigin, {
     if (force) {
       try {
         mutableSnapshot = await fetchSnapshot(snapshotTarget, { ...options, mutable: true });
-        if (now - mutableSnapshot.generatedAt <= 5 * 60_000) return mutableSnapshot;
+        if (now - mutableSnapshot.generatedAt <= 90_000) return mutableSnapshot;
       }
       catch (error) { lastError = error; }
     }
