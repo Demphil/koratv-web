@@ -24,13 +24,20 @@ export async function writeKoooraSnapshot(rows, {
     .filter(row => row.source === 'kooora' && row.active);
   if (!matches.length) throw new Error('Kooora returned no active matches; the previous published feed is preserved.');
   const at = now(), today = moroccoDateKey(0, new Date(at)), tomorrow = moroccoDateKey(1, new Date(at));
-  let retained = 0;
+  let retained = 0, preservedFinals = 0;
   try {
     const bytes = await readFile(outputPath);
     const previous = bytes.length <= 4 * 1024 * 1024 ? JSON.parse(bytes.toString('utf8')) : null;
     const age = at - Date.parse(previous?.generatedAt || '');
     if (previous?.version === 1 && Array.isArray(previous.matches) && previous.matches.length <= 5000 && age >= 0 && age <= 48 * 3600000) {
       const prior = new Map(previous.matches.map(row => [row.match_id, row]));
+      for (let index = 0; index < matches.length; index++) {
+        const row = matches[index], old = prior.get(row.match_id);
+        if (old && sourceMatchState(old.payload) === 'ended' && !['ended', 'unavailable'].includes(sourceMatchState(row.payload))) {
+          matches[index] = publicMetadataRow({ ...row, payload: { ...row.payload, ...old.payload } });
+          preservedFinals++;
+        }
+      }
       for (const row of matches) for (const side of ['home', 'away']) {
         const old = prior.get(row.match_id)?.payload;
         if (!row.payload[`${side}TeamEnglish`] && old?.[`${side}TeamEnglish`]
@@ -59,7 +66,7 @@ export async function writeKoooraSnapshot(rows, {
   const temporary = `${outputPath}.${process.pid}.tmp`;
   await writeFile(temporary, body, { mode: 0o644 });
   await rename(temporary, outputPath);
-  return { count: matches.length, retained, outputPath };
+  return { count: matches.length, retained, preservedFinals, outputPath };
 }
 
 export async function collectKoooraPublicFeed({

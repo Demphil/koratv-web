@@ -117,6 +117,19 @@ test('a partial day response preserves missing current-day cards while fresh res
   } finally { assert.ok(directory.startsWith(join(tmpdir(), 'kooora-pages-feed-'))); await rm(directory, { recursive: true, force: true }); }
 });
 
+test('a confirmed source final cannot regress to live in the next public snapshot', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'kooora-final-'));
+  const outputPath = join(directory, 'matches.json'), at = Date.parse('2026-11-16T21:00:00Z');
+  const final = { ...structuredClone(row), payload: { ...row.payload, status: 'RESULT', isLive: false, isFinished: true, score: '2 - 1' } };
+  await writeKoooraSnapshot([final], { outputPath, now: () => at });
+  const result = await writeKoooraSnapshot([{ ...final, payload: { ...final.payload, status: 'LIVE', isLive: true, isFinished: false, score: '1 - 1' } }], { outputPath, now: () => at + 60000 });
+  const current = JSON.parse(await readFile(outputPath, 'utf8')).matches[0];
+  assert.equal(result.preservedFinals, 1); assert.equal(current.payload.status, 'RESULT');
+  assert.equal(current.payload.score, '2 - 1'); assert.equal(current.payload.isLive, false);
+  assert.equal(current.payload.finishConfirmedAt, new Date(at).toISOString());
+  assert.equal(current.payload.sourceCheckedAt, new Date(at).toISOString());
+});
+
 test('snapshot allowlist omits provider credentials and refuses to replace good data with an empty feed', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'kooora-pages-feed-'));
   const outputPath = join(directory, 'matches.json');

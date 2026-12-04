@@ -79,11 +79,10 @@ export function matchPriorityGroup(match = {}, now = Date.now()) {
   const state = sourceMatchState(payload);
   if (state === 'ended') return 5;
   if (state === 'unavailable') return 4;
-  // Observation freshness affects the badge, never the priority of a known live match.
-  if (state === 'live') return 0;
+  if (state === 'live' && matchDisplayState(payload, now) === 'live') return 0;
   const kickoff = Date.parse(match.scheduledAt || match.kickoff_time || payload.scheduledAt || '');
-  if (Number.isFinite(kickoff) && kickoff <= now) return 1;
-  return Number.isFinite(kickoff) && kickoff <= now + 60 * 60_000 ? 2 : 3;
+  if (!Number.isFinite(kickoff) || kickoff <= now) return 3;
+  return kickoff <= now + 60 * 60_000 ? 1 : 2;
 }
 
 export function compareMatchPriority(a, b, now = Date.now()) {
@@ -94,7 +93,11 @@ export function compareMatchPriority(a, b, now = Date.now()) {
     return Number.isFinite(value) ? value : Infinity;
   };
   const first = start(a), second = start(b);
-  if (first !== second) return (group === 5 ? -1 : 1) * (first - second);
+  if (first !== second) {
+    if (!Number.isFinite(first)) return 1;
+    if (!Number.isFinite(second)) return -1;
+    return (group === 3 || group === 5 ? -1 : 1) * (first - second);
+  }
   const key = match => String(match.matchId || match.match_id || match.id
     || [match.homeTeam?.name || match.home_team, match.awayTeam?.name || match.away_team].join('|'));
   const left = key(a), right = key(b);

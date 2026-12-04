@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { retryPublication, hasActiveCoverage, continuationDeadline, runFeedCycles,
   requestContinuation, publishSnapshots, coverageMode, FEED_INTERVAL_MS, FEED_CYCLES,
-  FEED_QUIET_INTERVAL_MS, FEED_JOB_MS } from './collect-kooora-feed-worker.mjs';
+  FEED_QUIET_INTERVAL_MS, FEED_JOB_MS, runBounded } from './collect-kooora-feed-worker.mjs';
 
 const at = Date.parse('2026-11-30T20:00:00Z');
 const body = status => ({ version: 1, generatedAt: new Date(at).toISOString(), matches: [{
@@ -85,6 +85,37 @@ test('a morning run keeps watching later fixtures instead of abandoning the day'
   assert.equal(FEED_QUIET_INTERVAL_MS, 300000); assert.equal(FEED_JOB_MS, 1500000);
   assert.equal(reads, 6); assert.equal(clock - morning, FEED_JOB_MS);
   assert.equal(result.mode, 'waiting'); assert.equal(result.continue, true);
+});
+
+test('the next workflow is reserved after first publication, before a later cycle can hang or fail', async () => {
+  let clock = at, count = 0; const calls = [];
+  const result = await runFeedCycles({ now: () => clock, cycles: 2, sleep: async ms => { clock += ms; },
+    collect: async ({ signal }) => { assert.ok(signal instanceof AbortSignal); calls.push(`collect${++count}`); if (count === 2) throw Error('late failure'); },
+    publish: async () => { calls.push('publish'); return {}; }, snapshot: async () => body('LIVE'),
+    onCoverage: async ({ deadline, signal }) => { assert.ok(signal instanceof AbortSignal); assert.ok(Date.parse(deadline) > clock); calls.push('reserve'); }, report: () => {} });
+  assert.deepEqual(calls, ['collect1', 'publish', 'reserve', 'collect2']);
+  assert.equal(result.continuationQueued, true); assert.equal(result.published, 1);
+});
+
+test('a hung operation is aborted within its hard budget rather than blocking the workflow handoff', async () => {
+  let signal;
+  const started = performance.now();
+  await assert.rejects(runBounded(value => { signal = value; return new Promise(() => {}); }, 20), /deadline/);
+  assert.equal(signal.aborted, true); assert.ok(performance.now() - started < 1000);
+  let calls = 0;
+  await assert.rejects(retryPublication(async () => { calls++; throw Error('offline'); }, { signal }), /deadline|abort/i);
+  assert.equal(calls, 0);
+});
+
+test('a hanging later cycle leaves the pre-reserved successor intact', async () => {
+  let clock = at, calls = 0, reserved = 0, blockedSignal;
+  const result = await runFeedCycles({ now: () => clock, cycles: 2, cycleTimeoutMs: 20,
+    sleep: async ms => { clock += ms; }, collect: async ({ signal }) => {
+      if (++calls === 2) { blockedSignal = signal; await new Promise(() => {}); }
+    }, publish: async () => ({}), snapshot: async () => body('LIVE'),
+    onCoverage: async () => { reserved++; }, report: () => {} });
+  assert.equal(reserved, 1); assert.equal(blockedSignal.aborted, true);
+  assert.equal(result.continuationQueued, true); assert.equal(result.published, 1);
 });
 
 test('quiet watching changes to one-minute collection as the next fixture approaches', async () => {

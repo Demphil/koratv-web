@@ -36,12 +36,14 @@ test('explicit provider live status takes priority even if its schedule clock is
   assert.equal(compare(live, live, now), 0);
 });
 
-test('delayed live observations and started unconfirmed games stay above future fixtures', () => {
+test('unconfirmed old states never displace fresh live or upcoming fixtures and never become final by time', () => {
   const live = fixture('stale-live', -80, { status: '2H', sourceCheckedAt: new Date(now.getTime() - 11 * 60000).toISOString(),
     snapshotStale: true, awaitingSourceConfirmation: true });
   assert.equal(matchDisplayState(live, now.getTime()), 'pending');
   const rows = [fixture('later', 180), fixture('soon', 5), fixture('started', -2), live];
-  assert.deepEqual(rows.sort((a, b) => compare(a, b, now)).map(row => row.id), ['stale-live', 'started', 'soon', 'later']);
+  assert.deepEqual(rows.sort((a, b) => compare(a, b, now)).map(row => row.id), ['soon', 'later', 'started', 'stale-live']);
+  assert.equal(live.status, '2H');
+  assert.ok(compare(fixture('fresh-live', -20, { status: 'LIVE', sourceCheckedAt: now.toISOString() }), live, now) < 0);
 });
 
 test('clock boundaries do not guess a final status, and a source final moves a running card last', () => {
@@ -50,9 +52,9 @@ test('clock boundaries do not guess a final status, and a source final moves a r
   const atKickoff = new Date(now.getTime() + 61 * 60000);
   assert.equal(matchDisplayState(upcoming, atKickoff.getTime()), 'pending');
   assert.deepEqual([fixture('future', 180), upcoming, live].sort((a, b) => compare(a, b, atKickoff)).map(row => row.id),
-    ['live', 'transition', 'future']);
+    ['live', 'future', 'transition']);
   assert.deepEqual([{ ...live, status: 'FT' }, upcoming, fixture('future', 180)]
-    .sort((a, b) => compare(a, b, atKickoff)).map(row => row.id), ['transition', 'future', 'live']);
+    .sort((a, b) => compare(a, b, atKickoff)).map(row => row.id), ['future', 'transition', 'live']);
   assert.equal(matchDisplayState(live, now.getTime() + 6 * 3600000), 'live');
 });
 
