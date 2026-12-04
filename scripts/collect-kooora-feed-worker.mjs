@@ -11,6 +11,8 @@ const run = (command, args, options = {}) => execute(command, args, { timeout: 1
 const log = value => console.log(JSON.stringify(value));
 export const FEED_INTERVAL_MS = 60000;
 export const FEED_CYCLES = 26;
+export const FEED_QUIET_INTERVAL_MS = 5 * 60000;
+export const FEED_JOB_MS = 25 * 60000;
 
 export async function retryPublication(publish, { sleep = delay, attempts = 4 } = {}) {
   for (let attempt = 1; ; attempt++) {
@@ -30,6 +32,16 @@ export function hasActiveCoverage(body, now = Date.now()) {
     // Keep refreshing a started fixture until the source confirms its outcome.
     return !['ended', 'unavailable'].includes(state);
   });
+}
+
+export function coverageMode(body, now = Date.now()) {
+  if (hasActiveCoverage(body, now)) return 'active';
+  const upcoming = (body?.matches || []).some(row => {
+    const kickoff = Date.parse(row.kickoff_time), state = sourceMatchState(row.payload);
+    return Number.isFinite(kickoff) && kickoff > now && kickoff <= now + 12 * 3600000
+      && !['ended', 'unavailable'].includes(state);
+  });
+  return upcoming ? 'waiting' : 'idle';
 }
 
 export function continuationDeadline(value, now = Date.now()) {
@@ -59,25 +71,31 @@ export async function publishSnapshots({ directory, generatedDirectory, executeG
 }
 
 export async function runFeedCycles({ collect, publish, snapshot, now = Date.now, sleep = delay,
-  cycles = FEED_CYCLES, intervalMs = FEED_INTERVAL_MS, deadline = now() + 8 * 3600000, report = log } = {}) {
-  let published = 0, active = true;
-  const start = now();
+  cycles = FEED_CYCLES, intervalMs = FEED_INTERVAL_MS, quietIntervalMs = FEED_QUIET_INTERVAL_MS,
+  maxJobMs = FEED_JOB_MS, deadline = now() + 8 * 3600000, report = log } = {}) {
+  let published = 0, mode = 'active', nextAt = now();
+  const jobDeadline = now() + maxJobMs;
   for (let cycle = 0; cycle < cycles && now() < deadline; cycle++) {
-    if (cycle) await sleep(Math.max(0, start + cycle * intervalMs - now()));
-    if (now() >= deadline) break;
+    if (cycle) {
+      if (now() >= jobDeadline || nextAt > jobDeadline) break;
+      await sleep(Math.max(0, Math.min(nextAt, deadline) - now()));
+    }
+    if (now() >= deadline || now() > jobDeadline) break;
+    const startedAt = now();
     try {
       await collect();
       const result = await publish(); published++;
       report({ event: 'kooora_feed_cycle_published', cycle: cycle + 1, ...result });
     } catch { report({ event: 'kooora_feed_cycle_failed', cycle: cycle + 1, action: 'previous_feed_preserved' }); }
-    try { active = hasActiveCoverage(await snapshot(), now()); } catch { active = true; }
-    if (!active) break;
+    try { mode = coverageMode(await snapshot(), now()); } catch { mode = 'active'; }
+    if (mode === 'idle') break;
+    nextAt = startedAt + (mode === 'waiting' ? quietIntervalMs : intervalMs);
   }
   // Renew the bounded chain only after successful publication and while coverage is active.
   // Otherwise a morning chain can stop in the middle of an evening match when cron is delayed.
-  const shouldContinue = active && published > 0;
+  const shouldContinue = mode !== 'idle' && published > 0;
   const nextDeadline = shouldContinue && now() >= deadline ? now() + 8 * 3600000 : deadline;
-  return { published, continue: shouldContinue, deadline: new Date(nextDeadline).toISOString() };
+  return { published, continue: shouldContinue, mode, deadline: new Date(nextDeadline).toISOString() };
 }
 
 export async function requestContinuation({ deadline, token, fetchImpl = fetch }) {

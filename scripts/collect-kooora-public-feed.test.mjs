@@ -32,7 +32,7 @@ const row = {
 
 test('scheduled publication preserves feed history instead of force-replacing its branch', async () => {
   const workflow = await readFile(new URL('../.github/workflows/collect-kooora-feed.yml', import.meta.url), 'utf8');
-  assert.match(workflow, /cron: "3-58\/5 \* \* \* \*"/);
+  assert.match(workflow, /cron: "2,7,12,17,22,27,32,37,42,47,52,57 \* \* \* \*"/);
   assert.match(workflow, /push:\s+branches: \[main\]/);
   const worker = await readFile(new URL('./collect-kooora-feed-worker.mjs', import.meta.url), 'utf8');
   assert.match(worker, /'checkout', '--detach', 'FETCH_HEAD'/);

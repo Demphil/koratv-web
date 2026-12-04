@@ -4,7 +4,8 @@ import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { retryPublication, hasActiveCoverage, continuationDeadline, runFeedCycles,
-  requestContinuation, publishSnapshots, FEED_INTERVAL_MS, FEED_CYCLES } from './collect-kooora-feed-worker.mjs';
+  requestContinuation, publishSnapshots, coverageMode, FEED_INTERVAL_MS, FEED_CYCLES,
+  FEED_QUIET_INTERVAL_MS, FEED_JOB_MS } from './collect-kooora-feed-worker.mjs';
 
 const at = Date.parse('2026-11-30T20:00:00Z');
 const body = status => ({ version: 1, generatedAt: new Date(at).toISOString(), matches: [{
@@ -70,6 +71,32 @@ test('a wholly failed job cannot renew a chain indefinitely', async () => {
   const result = await runFeedCycles({ now: () => at, cycles: 1, collect: async () => { throw Error('offline'); },
     publish: async () => ({}), snapshot: async () => body('LIVE'), report: () => {} });
   assert.equal(result.published, 0); assert.equal(result.continue, false);
+});
+
+test('a morning run keeps watching later fixtures instead of abandoning the day', async () => {
+  const morning = Date.parse('2026-12-04T07:00:00Z');
+  let clock = morning, reads = 0;
+  const schedule = { matches: [{ kickoff_time: '2026-12-04T10:30:00Z', payload: { status: 'FIXTURE' } }] };
+  assert.equal(hasActiveCoverage(schedule, morning), false);
+  assert.equal(coverageMode(schedule, morning), 'waiting');
+  const result = await runFeedCycles({ now: () => clock, deadline: morning + 8 * 3600000,
+    sleep: async ms => { clock += ms; }, collect: async () => { reads++; }, publish: async () => ({}),
+    snapshot: async () => schedule, report: () => {} });
+  assert.equal(FEED_QUIET_INTERVAL_MS, 300000); assert.equal(FEED_JOB_MS, 1500000);
+  assert.equal(reads, 6); assert.equal(clock - morning, FEED_JOB_MS);
+  assert.equal(result.mode, 'waiting'); assert.equal(result.continue, true);
+});
+
+test('quiet watching changes to one-minute collection as the next fixture approaches', async () => {
+  let clock = at;
+  const times = [], schedule = { matches: [{ kickoff_time: new Date(at + 120 * 60000).toISOString(), payload: { status: 'FIXTURE' } }] };
+  const result = await runFeedCycles({ now: () => clock, cycles: 9, maxJobMs: 40 * 60000,
+    sleep: async ms => { clock += ms; }, collect: async () => { times.push(clock - at); }, publish: async () => ({}),
+    snapshot: async () => schedule, report: () => {} });
+  assert.deepEqual(times.map(ms => ms / 60000), [0, 5, 10, 15, 20, 25, 30, 31, 32]);
+  assert.equal(result.mode, 'active'); assert.equal(result.continue, true);
+  assert.equal(coverageMode({ matches: [] }, at), 'idle');
+  assert.equal(coverageMode({ matches: [{ kickoff_time: new Date(at + 13 * 3600000).toISOString(), payload: { status: 'FIXTURE' } }] }, at), 'idle');
 });
 
 test('continuation uses only the existing repository workflow and carries a fixed deadline', async () => {

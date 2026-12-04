@@ -10,7 +10,7 @@ on:
       - 'site-data/public-snapshot.mjs'
       - 'shared/match-lifecycle.mjs'
   schedule:
-    - cron: "3-58/5 * * * *"
+    - cron: "2,7,12,17,22,27,32,37,42,47,52,57 * * * *"
   workflow_dispatch:
     inputs:
       continue_until:
@@ -39,7 +39,7 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --fund=false
       - name: Test bounded collection and publication recovery
         run: node --test scripts/collect-kooora-public-feed.test.mjs scripts/collect-kooora-feed-worker.test.mjs site-data/public-snapshot-aliases.test.mjs
-      - name: Refresh active matches every minute with safe publication retries
+      - name: Refresh live matches every minute and keep a bounded quiet schedule watch
         env:
           GITHUB_TOKEN: ${{ github.token }}
           KOOORA_CONTINUE_UNTIL: ${{ inputs.continue_until }}
